@@ -1,6 +1,5 @@
-import { readFile, realpath } from "node:fs/promises";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { realpath } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import {
   DefaultPackageManager,
   DefaultResourceLoader,
@@ -8,93 +7,7 @@ import {
   type ResourceLoader,
 } from "@earendil-works/pi-coding-agent";
 
-/** Resolve local paths relative to the config that owns them, not process.cwd(). */
-function resolveSource(source: string, configPath: string): string {
-  if (source.startsWith("npm:") || source.startsWith("git:")) return source;
-  if (source.startsWith("~/")) return join(homedir(), source.slice(2));
-  return resolve(dirname(configPath), source);
-}
-
-type SideSourceList = "extensions" | "providerExtensions";
-type SideConfig = { extensions?: string[]; providerExtensions?: string[]; workspace?: "local" | "ssh" };
-
-/** Only the named source lists are validated, so an unrelated bad list cannot break this read. */
-async function readConfig(path: string, lists: readonly SideSourceList[]): Promise<SideConfig | undefined> {
-  let text: string;
-  try {
-    text = await readFile(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw new Error(`Cannot read Side config ${path}: ${error instanceof Error ? error.message : String(error)}`);
-  }
-
-  let config: unknown;
-  try {
-    config = JSON.parse(text);
-  } catch {
-    throw new Error(`Invalid Side config ${path}: expected JSON.`);
-  }
-  if (!config || typeof config !== "object" || Array.isArray(config)) {
-    throw new Error(`Invalid Side config ${path}: expected an object.`);
-  }
-  const fields = Object.keys(config);
-  if (fields.some((field) => field !== "extensions" && field !== "providerExtensions" && field !== "workspace")) {
-    throw new Error(`Invalid Side config ${path}: only "extensions", "providerExtensions" and "workspace" keys are supported.`);
-  }
-  if ("workspace" in config && config.workspace !== "local" && config.workspace !== "ssh") {
-    throw new Error(`Invalid Side config ${path}: "workspace" must be "local" or "ssh".`);
-  }
-  const result: SideConfig = "workspace" in config ? { workspace: config.workspace as "local" | "ssh" } : {};
-  for (const list of lists) {
-    if (!(list in config)) continue;
-    const sources: unknown = (config as Record<string, unknown>)[list];
-    if (!Array.isArray(sources) || sources.some((source) => typeof source !== "string" || !source.trim())) {
-      throw new Error(`Invalid Side config ${path}: "${list}" must be an array of nonempty source strings.`);
-    }
-    result[list] = [...new Set(sources.map((source: string) => resolveSource(source.trim(), path)))];
-  }
-  return result;
-}
-
-/** Project lists replace global lists, including an explicit empty list. */
-async function readSourceList(list: SideSourceList, options: { cwd: string; agentDir: string; projectTrusted: boolean }): Promise<string[]> {
-  const globalConfig = await readConfig(join(options.agentDir, "sidechat.json"), [list]);
-  const projectConfig = options.projectTrusted
-    ? await readConfig(join(options.cwd, ".pi", "sidechat.json"), [list])
-    : undefined;
-  return projectConfig?.[list] ?? globalConfig?.[list] ?? [];
-}
-
-export async function readSideExtensionSources(options: {
-  cwd: string;
-  agentDir: string;
-  projectTrusted: boolean;
-}): Promise<string[]> {
-  return readSourceList("extensions", options);
-}
-
-/**
- * Extensions whose model provider must be registered in the child itself. Providers
- * such as pi-cursor-sdk only serve requests from a session where their extension is bound.
- */
-export async function readSideProviderExtensionSources(options: {
-  cwd: string;
-  agentDir: string;
-  projectTrusted: boolean;
-}): Promise<string[]> {
-  return readSourceList("providerExtensions", options);
-}
-
-/** Workspace selection is independent of extension tool loading, including ask mode. */
-export async function readSideWorkspaceMode(options: {
-  cwd: string;
-  agentDir: string;
-  projectTrusted: boolean;
-}): Promise<"local" | "ssh"> {
-  const globalConfig = await readConfig(join(options.agentDir, "sidechat.json"), []);
-  const projectConfig = options.projectTrusted ? await readConfig(join(options.cwd, ".pi", "sidechat.json"), []) : undefined;
-  return projectConfig?.workspace ?? globalConfig?.workspace ?? "local";
-}
+export { readSideExtensionSources, readSideProviderExtensionSources, readSideWorkspaceMode } from "./side-config";
 
 async function canonicalPath(path: string): Promise<string> {
   try {

@@ -32,6 +32,8 @@ const {
   readSideExtensionSourcesMock,
   readSideProviderExtensionSourcesMock,
   readSideWorkspaceModeMock,
+  readSideOverlayConfigMock,
+  readGlobalSideShortcutsSyncMock,
   loadSideExtensionResourcesMock,
   createSideSshWorkspaceMock,
 } = vi.hoisted(() => ({
@@ -69,8 +71,18 @@ const {
   readSideExtensionSourcesMock: vi.fn(),
   readSideProviderExtensionSourcesMock: vi.fn(),
   readSideWorkspaceModeMock: vi.fn(),
+  readSideOverlayConfigMock: vi.fn(),
+  readGlobalSideShortcutsSyncMock: vi.fn(() => ({})),
   loadSideExtensionResourcesMock: vi.fn(),
   createSideSshWorkspaceMock: vi.fn(),
+}));
+
+vi.mock("../extensions/side-config", () => ({
+  readSideExtensionSources: readSideExtensionSourcesMock,
+  readSideProviderExtensionSources: readSideProviderExtensionSourcesMock,
+  readSideWorkspaceMode: readSideWorkspaceModeMock,
+  readSideOverlayConfig: readSideOverlayConfigMock,
+  readGlobalSideShortcutsSync: readGlobalSideShortcutsSyncMock,
 }));
 
 vi.mock("../extensions/side-extension-tools", () => ({
@@ -165,7 +177,6 @@ const tuiMocks = vi.hoisted(() => {
     value = "";
     focused = false;
     onSubmit?: (value: string) => void;
-    onEscape?: () => void;
     setValue(value: string) {
       this.value = value;
     }
@@ -885,7 +896,7 @@ function createHarness(
   async function shortcut(name: string) {
     const registered = shortcuts.get(name);
     if (!registered) throw new Error(`Missing shortcut: ${name}`);
-    await registered.handler(undefined, baseCtx as unknown as ExtensionContext);
+    await registered.handler(baseCtx as unknown as ExtensionContext);
   }
 
   function latestOverlayComponent() {
@@ -1012,6 +1023,8 @@ function resetSideRuntimeMocks() {
   readSideExtensionSourcesMock.mockReset().mockResolvedValue([]);
   readSideProviderExtensionSourcesMock.mockReset().mockResolvedValue([]);
   readSideWorkspaceModeMock.mockReset().mockResolvedValue("local");
+  readSideOverlayConfigMock.mockReset().mockResolvedValue({ width: "window", height: "window" });
+  readGlobalSideShortcutsSyncMock.mockReset().mockReturnValue({});
   loadSideExtensionResourcesMock.mockReset();
   createSideSshWorkspaceMock.mockReset();
 
@@ -1193,7 +1206,7 @@ describe("side runtime behavior", () => {
     return extensionsResult;
   }
 
-  it.each(["side", "side", "side:tangent"])("%s activates allowlisted extension tools with headless startup", async (command) => {
+  it.each(["side", "side:tangent"])("%s activates allowlisted extension tools with headless startup", async (command) => {
     const harness = createHarness();
     allowExtensionTools();
     vi.mocked(harness.api.getAllTools).mockReturnValue([
@@ -2021,12 +2034,12 @@ describe("side runtime behavior", () => {
     expect(transcript).not.toContain("You  first question");
   });
 
-  it.each(["side", "side"])("dispatches in-modal /%s through contextual Side semantics", async (command) => {
+  it("dispatches in-modal /side through contextual Side semantics", async () => {
     const harness = createHarness();
     await harness.runSessionStart();
     await harness.command("side:ask", "");
     const overlay = harness.latestOverlayComponent();
-    overlay.input.onSubmit?.(`/${command} contextual follow-up`);
+    overlay.input.onSubmit?.("/side contextual follow-up");
     await flushAsyncWork();
     expect([...subSessionRecords.at(-1)!.options.tools].sort()).toEqual(["bash", "edit", "read", "write"]);
     expect(subSessionRecords.at(-1)?.session.prompt).toHaveBeenLastCalledWith("contextual follow-up", { source: "extension" });
@@ -2112,23 +2125,51 @@ describe("side runtime behavior", () => {
     expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(1);
   });
 
-  it("still dismisses the Side overlay on select cancel", async () => {
-    const harness = createHarness([], {
-      keybindingMatches: (_data, id) => id === "tui.select.cancel",
-    });
+  it("opens the overlay from the focus shortcut when closed and toggles focus when open", async () => {
+    const harness = createHarness();
+    await harness.runSessionStart();
 
+    expect(harness.overlayHandles).toHaveLength(0);
+    await harness.shortcut("alt+/");
+    await flushAsyncWork();
+
+    expect(harness.overlayHandles).toHaveLength(1);
+    const handle = harness.overlayHandles[0];
+    expect(handle.isFocused()).toBe(true);
+
+    await harness.shortcut("alt+/");
+    expect(handle.isFocused()).toBe(false);
+    await harness.shortcut("alt+/");
+    expect(handle.isFocused()).toBe(true);
+  });
+
+  it("toggles the overlay open and closed when /side is called with no arguments", async () => {
+    const harness = createHarness();
+    await harness.runSessionStart();
+
+    await harness.command("side", "");
+    expect(harness.overlayHandles).toHaveLength(1);
+    expect(harness.overlayHandles[0].hideCalls).toBe(0);
+
+    await harness.command("side", "");
+    expect(harness.overlayHandles[0].hideCalls).toBe(1);
+
+    await harness.command("side", "");
+    expect(harness.overlayHandles).toHaveLength(2);
+    expect(harness.overlayHandles[1].hideCalls).toBe(0);
+  });
+
+  it("applies overlay layout defaults from sidechat.json on session start", async () => {
+    readSideOverlayConfigMock.mockResolvedValue({ width: "full", height: "full" });
+    const harness = createHarness();
     await harness.runSessionStart();
     await harness.command("side", "");
 
-    const overlay = harness.latestOverlayComponent();
-    overlay.input.setValue("draft follow-up");
-    overlay.input.handleInput("\x1b");
-    await flushAsyncWork();
-
-    expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(1);
+    expect(harness.overlays.at(-1)?.factoryOptions?.overlayOptions).toMatchObject({ width: "100%" });
+    expect(harness.latestOverlayComponent().render(80)).toHaveLength(39);
   });
 
-  it("aborts mid-stream on first Escape but keeps the overlay open, then dismisses on second Escape", async () => {
+  it("aborts mid-stream on first dismiss but keeps the overlay open, then dismisses on second", async () => {
     const harness = createHarness();
     const blocking = createBlockingToolStream();
     promptStreamMock
@@ -2148,15 +2189,15 @@ describe("side runtime behavior", () => {
     expect(firstRecord.getIsStreaming()).toBe(true);
     expect(firstRecord.getListenerCount()).toBe(1);
 
-    // First Escape: abort the in-flight request, keep the overlay open.
-    overlay.input.onEscape?.();
+    // First dismiss: abort the in-flight request, keep the overlay open.
+    void harness.command("side", "");
     await flushAsyncWork();
 
     expect(firstRecord.session.abort).toHaveBeenCalledTimes(1);
     expect(firstRecord.session.dispose).not.toHaveBeenCalled();
     expect(firstRecord.getListenerCount()).toBe(1);
     expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(0);
-    expect(statusText(overlay)).toContain("Press Esc again to dismiss");
+    expect(statusText(overlay)).toContain("Run /side or press Ctrl+C to dismiss");
 
     // The aborted request settles without persisting a completed exchange, while
     // its partial user/tool transcript remains readable.
@@ -2179,8 +2220,8 @@ describe("side runtime behavior", () => {
     expect(transcriptText(overlay)).toContain("follow-up after abort");
     expect(transcriptText(overlay)).toContain("Recovered after abort");
 
-    // Second Escape (now idle): dismiss and dispose as before.
-    overlay.input.onEscape?.();
+    // Second dismiss (now idle): dismiss and dispose.
+    void harness.command("side", "");
     await flushAsyncWork();
 
     expect(firstRecord.session.dispose).toHaveBeenCalledTimes(1);
@@ -2200,7 +2241,7 @@ describe("side runtime behavior", () => {
     const overlay = harness.latestOverlayComponent();
     expect(transcriptText(overlay)).toContain("Partial answer");
 
-    overlay.input.onEscape?.();
+    void harness.command("side", "");
     await flushAsyncWork();
     blocking.release();
     await pendingCommand;
@@ -2234,7 +2275,7 @@ describe("side runtime behavior", () => {
     });
     record.session.abort.mockImplementationOnce(() => abortPending);
 
-    overlay.input.onEscape?.();
+    void harness.command("side", "");
     await flushAsyncWork();
     overlay.input.onSubmit?.("first follow-up while cancelling");
     overlay.input.onSubmit?.("second follow-up while cancelling");
@@ -2279,7 +2320,7 @@ describe("side runtime behavior", () => {
 
     overlay.input.onSubmit?.("stale preflight follow-up");
     await flushAsyncWork();
-    overlay.input.onEscape?.();
+    void harness.command("side", "");
     await flushAsyncWork();
 
     expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(1);
@@ -2296,7 +2337,7 @@ describe("side runtime behavior", () => {
     expect(harness.overlays).toHaveLength(1);
   });
 
-  it("dismisses on a rapid second Escape while the first abort is still settling", async () => {
+  it("dismisses on a rapid second dismiss while the first abort is still settling", async () => {
     const harness = createHarness();
     const blocking = createBlockingToolStream();
     promptStreamMock.mockImplementation(() => blocking.stream());
@@ -2313,12 +2354,12 @@ describe("side runtime behavior", () => {
     });
     record.session.abort.mockImplementationOnce(() => abortPending);
 
-    overlay.input.onEscape?.();
+    void harness.command("side", "");
     await flushAsyncWork();
     expect(record.getIsStreaming()).toBe(true);
     expect(statusText(overlay)).toContain("Aborting");
 
-    overlay.input.onEscape?.();
+    void harness.command("side", "");
     await flushAsyncWork();
     expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(1);
     expect(record.getListenerCount()).toBe(0);
@@ -2387,7 +2428,7 @@ describe("side runtime behavior", () => {
     });
     record.session.abort.mockImplementationOnce(() => abortPending);
 
-    overlay.input.onEscape?.();
+    void harness.command("side", "");
     await flushAsyncWork();
     const handoff = harness.command("side:inject", "");
     await flushAsyncWork();
@@ -2417,7 +2458,7 @@ describe("side runtime behavior", () => {
     await flushAsyncWork();
 
     const overlay = harness.latestOverlayComponent();
-    overlay.input.onEscape?.();
+    void harness.command("side", "");
     await flushAsyncWork();
     blocking.release();
     await pendingCommand;
@@ -2472,18 +2513,16 @@ describe("side runtime behavior", () => {
     expect(harness.baseCtx.isIdle()).toBe(true);
   });
 
-  it("dismisses immediately on Escape when the side session is idle", async () => {
+  it("dismisses immediately when the side session is idle", async () => {
     const harness = createHarness();
 
     await harness.runSessionStart();
     await harness.command("side", "");
 
-    const overlay = harness.latestOverlayComponent();
     const record = subSessionRecords[0];
     expect(record.getIsStreaming()).toBe(false);
 
-    overlay.input.onEscape?.();
-    await flushAsyncWork();
+    await harness.command("side", "");
 
     expect(record.session.dispose).toHaveBeenCalledTimes(1);
     expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(1);
@@ -2499,7 +2538,7 @@ describe("side runtime behavior", () => {
     const firstRecord = subSessionRecords[0];
     expect(firstRecord.getListenerCount()).toBe(1);
 
-    overlay.input.onEscape?.();
+    void harness.command("side", "");
     await flushAsyncWork();
 
     expect(firstRecord.session.abort).toHaveBeenCalledTimes(1);
@@ -2516,7 +2555,7 @@ describe("side runtime behavior", () => {
     expect(transcriptText(reopened)).toContain("No Side thread yet. Ask a side question to start one.");
   });
 
-  it("keeps the thread after Escape dismissal and restores it on reopen", async () => {
+  it("keeps the thread after dismissal and restores it on reopen", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("First answer"));
 
@@ -2527,9 +2566,7 @@ describe("side runtime behavior", () => {
     expect(harness.overlayHandles).toHaveLength(1);
 
     const firstRecord = subSessionRecords[0];
-    const overlay = harness.latestOverlayComponent();
-    overlay.input.onEscape?.();
-    await flushAsyncWork();
+    await harness.command("side", "");
 
     expect(firstRecord.session.abort).toHaveBeenCalledTimes(1);
     expect(firstRecord.session.dispose).toHaveBeenCalledTimes(1);
@@ -3683,10 +3720,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
 
     await harness.runSessionStart();
     await harness.command("side", "");
-
-    const overlay = harness.latestOverlayComponent();
-    overlay.input.onEscape?.();
-    await flushAsyncWork();
+    await harness.command("side", "");
 
     expect(harness.terminalWrites).toEqual([]);
   });
@@ -3699,9 +3733,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
 
     expect(harness.terminalWrites).toEqual(["\x1b[?1000h\x1b[?1006h"]);
 
-    const overlay = harness.latestOverlayComponent();
-    overlay.input.onEscape?.();
-    await flushAsyncWork();
+    await harness.command("side", "");
 
     expect(harness.terminalWrites).toEqual([
       "\x1b[?1000h\x1b[?1006h",
@@ -4161,7 +4193,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(record.session.abort).not.toHaveBeenCalled();
     expect(record.getListenerCount()).toBe(1);
     expect(overlayHandle?.isHidden()).toBe(false);
-    expect(statusText(overlay)).toContain("Ready. Enter submits; Escape dismisses without clearing.");
+    expect(statusText(overlay)).toContain("Ready. Enter submits; /side dismisses without clearing.");
     expect(transcriptText(overlay)).toContain("No Side thread yet. Ask a side question to start one.");
     expect(harness.notifications.at(-1)).toEqual({
       message: "No Side thread to inject.",
@@ -4883,7 +4915,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     });
   });
 
-  it("ordinary Side follow-up submit and Escape dismissal do not send content to the main session", async () => {
+  it("ordinary Side follow-up submit and dismissal do not send content to the main session", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
@@ -4895,7 +4927,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     const overlay = harness.latestOverlayComponent();
     overlay.input.onSubmit?.("follow-up question");
     await flushAsyncWork();
-    overlay.input.onEscape?.();
+    void harness.command("side", "");
     await flushAsyncWork();
 
     expect(harness.sentUserMessages).toHaveLength(0);
@@ -5104,7 +5136,7 @@ describe("configured shortcut bindings end to end", () => {
       const overlay = harness.latestOverlayComponent();
       const handle = harness.overlayHandles.at(-1);
       overlay.refresh();
-      expect(hintsText(overlay)).toBe("Esc · ↑↓ scroll · Alt+g focus · Alt+w width · Alt+h height");
+      expect(hintsText(overlay)).toBe("↑↓ scroll · Alt+g focus · Alt+w width · Alt+h height");
 
       // Neither path may keep the replaced default.
       overlay.handleInput("\u001b/");
@@ -5129,7 +5161,7 @@ describe("configured shortcut bindings end to end", () => {
       await harness.command("side", "overlay question");
       const overlay = harness.latestOverlayComponent();
       overlay.refresh();
-      expect(hintsText(overlay)).toBe("Esc · ↑↓ scroll · Alt+/ focus · Alt+w width · Ctrl+y height");
+      expect(hintsText(overlay)).toBe("↑↓ scroll · Alt+/ focus · Alt+w width · Ctrl+y height");
 
       await harness.shortcut("ctrl+y");
       await flushAsyncWork();
@@ -5161,7 +5193,7 @@ describe("configured shortcut bindings end to end", () => {
       const overlay = harness.latestOverlayComponent();
       const handle = harness.overlayHandles.at(-1);
       overlay.refresh();
-      expect(hintsText(overlay)).toBe("Esc · ↑↓ scroll · Alt+w width · Alt+h height");
+      expect(hintsText(overlay)).toBe("↑↓ scroll · Alt+w width · Alt+h height");
 
       // A disabled toggle must not fall back to Alt+/.
       overlay.handleInput("\u001b/");

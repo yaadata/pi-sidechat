@@ -21,7 +21,7 @@ Prefer the Side workflow when the user wants to:
 Use these commands in your guidance to the user:
 
 ```text
-/side <question>
+/side [question]
 /side --save <question>
 /side:new [question]
 /side:tangent <question>

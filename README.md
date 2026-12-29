@@ -78,16 +78,15 @@ pi install /absolute/path/to/pi-sidechat
 
 ## Commands
 
-### `/side [--save] <question>`
+### `/side [--save] [question]`
 
-- runs right away
-- works while pi is busy
+- with no arguments, toggles the Side overlay open/closed (requires the TUI; pass the question inline on RPC/SDK hosts)
+- with a question, runs right away even while pi is busy
 - creates or reuses a real Side sub-session instead of a one-off completion call
 - continues the current Side thread
 - opens or refreshes the focused Side modal shell
 - streams into the Side modal transcript/status surface
 - on RPC/SDK hosts, displays completed inline-question responses as visible session notes instead
-- composer-only `/side` requires the TUI; pass the question inline on RPC/SDK hosts
 - persists the Side exchange as hidden thread state
 - with `--save`, also saves that single exchange as a visible session note
 
@@ -102,14 +101,13 @@ pi install /absolute/path/to/pi-sidechat
 - `Alt+w` switches the overlay between its framed window layout (inset from the terminal edges) and a full-width layout; `Alt+h` switches the dialog between the window height and the full height. `Alt+h` re-lays out in place, so your draft, cursor, transcript position, and slash completion survive the switch
 - full-width mode makes terminal Shift+drag selection capture only the dialog's own text, which is handy for copying without pulling in surrounding main-screen content
 - window mode keeps the full box frame; full-width mode drops the side borders and corner glyphs (keeping only horizontal rules) so those border columns never land inside a drag selection
-- `Alt+/` toggles focus between Side and the main editor without closing the overlay; `Super+/` and `Ctrl+Alt+w` work as fallbacks
-- set `PI_SIDE_FOCUS_KEYS`, `PI_SIDE_WIDTH_KEYS`, or `PI_SIDE_HEIGHT_KEYS` to remap a toggle that conflicts with your window manager or terminal; each value is a comma-separated list of key identifiers such as `PI_SIDE_FOCUS_KEYS="ctrl+/,ctrl+alt+b"` and replaces that toggle's defaults entirely
-- identifiers combine `ctrl`, `shift`, `alt`, and `super` with one base key (letter, digit, symbol, or named key like `enter`/`f5`); the base key needs `ctrl`, `alt`, or `super` unless it is an F-key, and `escape` cannot be bound at all (bare `escape` dismisses the overlay, and pi-tui refuses any modifier on it). Unset uses the defaults; any other value is taken literally, so bad entries warn and are skipped, and a list left with nothing bindable disables that toggle
+- `Alt+/` opens the Side overlay when closed, or toggles focus between Side and the main editor when open (without closing it); `Super+/` and `Ctrl+Alt+w` work as fallbacks
+- configure default overlay layout (`overlay`) and shortcut overrides (`shortcuts`) in `~/.pi/agent/sidechat.json` (see [Overlay & shortcut configuration](#overlay--shortcut-configuration)); `PI_SIDE_FOCUS_KEYS`, `PI_SIDE_WIDTH_KEYS`, and `PI_SIDE_HEIGHT_KEYS` env vars take precedence over `sidechat.json`, which takes precedence over built-in defaults
+- identifiers combine `ctrl`, `shift`, `alt`, and `super` with one base key (letter, digit, symbol, or named key like `enter`/`f5`); the base key needs `ctrl`, `alt`, or `super` unless it is an F-key, and `escape` cannot be bound (pi-tui refuses modifiers on it). Unset uses the next fallback; any explicit value is taken literally, so bad entries warn and are skipped, and an empty list disables that toggle
 - a key bound by more than one list stays with focus first, then width, then height; the later list drops it with a warning
-- the hint line shows each toggle's first key with its toggle name (`Alt+w width · Alt+h height`)
-- while Side is streaming, the first `Esc` aborts the request and keeps its partial transcript visible; press `Esc` again to dismiss
-- while Side is idle, `Esc` dismisses the overlay immediately
-- Side now opens top-centered so the main session remains visible underneath it
+- the hint line shows each toggle's first key with its toggle name (`↑↓ scroll · Alt+/ focus · Alt+w width · Alt+h height`)
+- `Esc` does not dismiss the overlay (it only closes an open slash-completion dropdown). To dismiss, run `/side` with no arguments or press `Ctrl+C` on an empty draft (while streaming, the first dismiss aborts the request and keeps the partial transcript visible; dismiss again to close)
+- Side opens top-centered so the main session remains visible underneath it
 
 ### `/side:new [question]`
 
@@ -200,6 +198,25 @@ Side is implemented as an actual pi sub-session with its own in-memory session s
 - the overlay transcript/status line is driven from sub-session events, so tool activity, streaming deltas, failures, and recovery are all visible without scraping rendered output
 - child prompts preserve the main session's instructions and append an authoritative list of their own tools; inherited tool/skill instructions and historical tool calls do not grant additional capabilities
 - handoff commands (`/side:inject` and `/side:summarize`) read from the Side sub-session thread rather than maintaining a separate manual transcript model, except after `/side:compact`, where the child's rewritten messages no longer map onto the hidden thread and handoff falls back to the recorded exchanges
+
+### Overlay & shortcut configuration
+
+Configure the default overlay size and shortcut bindings in `~/.pi/agent/sidechat.json` (or `sidechat.json` in `PI_CODING_AGENT_DIR`):
+
+```json
+{
+  "overlay": "full",
+  "shortcuts": {
+    "focus": ["ctrl+/", "alt+/"],
+    "width": "alt+w",
+    "height": "alt+h"
+  }
+}
+```
+
+- `overlay` accepts `"window"`, `"full"`, or `{ "width": "window" | "full", "height": "window" | "full" }`. A trusted project's `.pi/sidechat.json` can override either axis per project; runtime width/height toggles still work during a session.
+- `shortcuts` accepts a comma-separated string or string array for `focus`, `width`, and `height` (`""` or `[]` disables a toggle). Shortcuts are loaded from global `sidechat.json` at startup.
+- Precedence: `PI_SIDE_*_KEYS` env vars > `sidechat.json` `shortcuts` > built-in defaults.
 
 ### Opt-in extension tools
 
@@ -313,8 +330,8 @@ Type `/` at the start of the composer to see Side-owned commands. Keep typing to
 filter, use Up/Down to select, and Tab or Enter to complete a partial command.
 Completion inserts the command and a trailing space without submitting. Enter on
 an exact command or with arguments submits normally. Escape closes the list
-first; a subsequent Escape keeps the existing abort/dismiss behavior. The menu
-shares space with the transcript rather than growing the modal.
+without dismissing the overlay. The menu shares space with the transcript rather
+than growing the modal.
 
 Inside the Side modal composer, slash handling is split at the Side/session boundary:
 

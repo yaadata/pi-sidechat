@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -12,6 +12,7 @@ import {
   type ResourceLoader,
 } from "@earendil-works/pi-coding-agent";
 import { loadSideExtensionResources, readSideExtensionSources, readSideProviderExtensionSources, readSideWorkspaceMode } from "../extensions/side-extension-tools";
+import { readGlobalSideShortcutsSync, readSideOverlayConfig } from "../extensions/side-config";
 
 const roots: string[] = [];
 const sessions: AgentSession[] = [];
@@ -127,6 +128,32 @@ describe("Side extension config", () => {
     const options = await fixture();
     await write(join(options.agentDir, "sidechat.json"), '{"workspace":"remote"}');
     await expect(readSideWorkspaceMode(options)).rejects.toThrow('"workspace" must be "local" or "ssh"');
+  });
+
+  it("reads overlay layout defaults (shorthand, granular, and trusted project override)", async () => {
+    const options = await fixture();
+    expect(await readSideOverlayConfig(options)).toEqual({ width: "window", height: "window" });
+    await write(join(options.agentDir, "sidechat.json"), '{"overlay":"full"}');
+    expect(await readSideOverlayConfig(options)).toEqual({ width: "full", height: "full" });
+    await write(join(options.cwd, ".pi", "sidechat.json"), '{"overlay":{"height":"window"}}');
+    expect(await readSideOverlayConfig(options)).toEqual({ width: "full", height: "window" });
+    expect(await readSideOverlayConfig({ ...options, projectTrusted: false })).toEqual({ width: "full", height: "full" });
+  });
+
+  it("reads global shortcuts synchronously and warns without throwing on invalid config", async () => {
+    const options = await fixture();
+    expect(readGlobalSideShortcutsSync(options.agentDir)).toEqual({});
+    await write(join(options.agentDir, "sidechat.json"), '{"shortcuts":{"focus":["ctrl+g","alt+g"],"width":""}}');
+    expect(readGlobalSideShortcutsSync(options.agentDir)).toEqual({ focus: ["ctrl+g", "alt+g"], width: "" });
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await write(join(options.agentDir, "sidechat.json"), '{"shortcuts":{"unknown":"ctrl+g"}}');
+      expect(readGlobalSideShortcutsSync(options.agentDir)).toEqual({});
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it.each(['{', '[]', 'null', '{"extensions":"web"}', '{"extensions":[4]}', '{"extensions":[" "]}', '{"askExtensions":[]}'])(

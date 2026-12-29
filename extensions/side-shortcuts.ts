@@ -41,10 +41,14 @@ const SIDE_SHORTCUT_BASE_ALIASES: Record<string, string> = { esc: "escape", retu
 
 // Unset uses the defaults; any configured value is taken literally, so a list left with nothing
 // bindable disables the toggle instead of handing the default back.
-function resolveSideShortcuts(raw: string | undefined, name: string, defaults: readonly KeyId[]): KeyId[] {
+function resolveSideShortcuts(
+  raw: string | readonly string[] | undefined,
+  name: string,
+  defaults: readonly KeyId[],
+): KeyId[] {
   if (raw === undefined) return [...defaults];
 
-  const entries = raw.split(",").map((entry) => entry.trim().toLowerCase());
+  const entries = (typeof raw === "string" ? raw.split(",") : raw).map((entry) => entry.trim().toLowerCase());
   if (entries.every((entry) => !entry)) {
     console.warn(`pi-sidechat: ${name} has no usable entries; the toggle is disabled.`);
     return [];
@@ -89,13 +93,19 @@ function resolveSideShortcuts(raw: string | undefined, name: string, defaults: r
   return shortcuts;
 }
 
-export function resolveSideShortcutBindings(env: NodeJS.ProcessEnv = process.env): SideShortcutBindings {
+export function resolveSideShortcutBindings(
+  env: NodeJS.ProcessEnv = process.env,
+  configShortcuts: Partial<Record<SideShortcutAction, string | readonly string[]>> = {},
+): SideShortcutBindings {
   const bindings: SideShortcutBindings = { focus: [], width: [], height: [] };
   // Canonical keys claimed by a toggle that came earlier in SIDE_SHORTCUT_TOGGLES.
   const claimed = new Map<string, SideShortcutAction>();
 
   for (const [index, { action, envName, defaults }] of SIDE_SHORTCUT_TOGGLES.entries()) {
-    const configured = resolveSideShortcuts(env[envName], envName, defaults);
+    const raw = env[envName] !== undefined ? env[envName] : configShortcuts[action];
+    const source =
+      env[envName] !== undefined ? envName : configShortcuts[action] !== undefined ? `sidechat.json shortcuts.${action}` : envName;
+    const configured = resolveSideShortcuts(raw, source, defaults);
     const conflicts = new Map<SideShortcutAction, KeyId[]>();
     const keys = configured.filter((key) => {
       const owner = claimed.get(canonicalShortcutKey(key));
@@ -107,12 +117,12 @@ export function resolveSideShortcutBindings(env: NodeJS.ProcessEnv = process.env
     for (const owner of SIDE_SHORTCUT_TOGGLES.slice(0, index)) {
       const lost = conflicts.get(owner.action);
       if (lost) {
-        console.warn(`pi-sidechat: ${envName}: ${owner.action} wins conflicting ${lost.join(", ")}.`);
+        console.warn(`pi-sidechat: ${source}: ${owner.action} wins conflicting ${lost.join(", ")}.`);
       }
     }
     // Conflicts can take the whole list, so say the toggle is gone rather than which key lost.
     if (configured.length > 0 && keys.length === 0) {
-      console.warn(`pi-sidechat: ${envName} has no usable entries; the toggle is disabled.`);
+      console.warn(`pi-sidechat: ${source} has no usable entries; the toggle is disabled.`);
     }
     for (const key of keys) claimed.set(canonicalShortcutKey(key), action);
     bindings[action] = keys;
@@ -211,5 +221,5 @@ export function buildSideShortcutHint(bindings: SideShortcutBindings): string {
   const toggleHints = SIDE_SHORTCUT_TOGGLES
     .map(({ action, label }) => getSideShortcutToggleHint(action, label, bindings))
     .filter(Boolean);
-  return ["Esc", "↑↓ scroll", ...toggleHints].join(" · ");
+  return ["↑↓ scroll", ...toggleHints].join(" · ");
 }

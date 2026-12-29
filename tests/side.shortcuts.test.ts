@@ -24,7 +24,7 @@ describe("Side shortcut bindings", () => {
         { PI_SIDE_FOCUS_KEYS: " ", PI_SIDE_WIDTH_KEYS: ", ,", PI_SIDE_HEIGHT_KEYS: " , " },
       );
       expect(bindings).toEqual({ focus: [], width: [], height: [] });
-      expect(buildSideShortcutHint(bindings)).toBe("Esc · ↑↓ scroll");
+      expect(buildSideShortcutHint(bindings)).toBe("↑↓ scroll");
       expect(warn).toHaveBeenCalledTimes(3);
     } finally {
       warn.mockRestore();
@@ -122,7 +122,7 @@ describe("Side shortcut bindings", () => {
     try {
       const bindings = resolveSideShortcutBindings({ PI_SIDE_FOCUS_KEYS: "super+/,ctrl+/", PI_SIDE_WIDTH_KEYS: "" });
       expect(getSidePrimaryShortcutLabel("focus", bindings)).toBe("Super+/");
-      expect(buildSideShortcutHint(bindings)).toBe("Esc · ↑↓ scroll · Super+/ focus · Alt+h height");
+      expect(buildSideShortcutHint(bindings)).toBe("↑↓ scroll · Super+/ focus · Alt+h height");
     } finally {
       warn.mockRestore();
     }
@@ -254,12 +254,12 @@ describe("Side shortcut bindings", () => {
 
   it("lists width and height as separate items and leaves a disabled toggle out", () => {
     expect(buildSideShortcutHint(resolveSideShortcutBindings({}))).toBe(
-      "Esc · ↑↓ scroll · Alt+/ focus · Alt+w width · Alt+h height",
+      "↑↓ scroll · Alt+/ focus · Alt+w width · Alt+h height",
     );
     // 66 is the frame's inner width on a 72-column terminal (72 - 4 margin - 2 borders).
     expect(buildSideShortcutHint(resolveSideShortcutBindings({})).length).toBeLessThanOrEqual(66);
-    expect(buildSideShortcutHint({ focus: [], width: ["alt+w"], height: [] })).toBe("Esc · ↑↓ scroll · Alt+w width");
-    expect(buildSideShortcutHint({ focus: [], width: [], height: ["alt+h"] })).toBe("Esc · ↑↓ scroll · Alt+h height");
+    expect(buildSideShortcutHint({ focus: [], width: ["alt+w"], height: [] })).toBe("↑↓ scroll · Alt+w width");
+    expect(buildSideShortcutHint({ focus: [], width: [], height: ["alt+h"] })).toBe("↑↓ scroll · Alt+h height");
   });
 
   it("formats a shortcut for display", () => {
@@ -294,8 +294,20 @@ describe("Side shortcut bindings", () => {
     });
     expect(bindings).toEqual({ focus: ["ctrl+g"], width: ["ctrl+w"], height: ["ctrl+h"] });
     expect(buildSideShortcutHint(bindings)).toBe(
-      "Esc · ↑↓ scroll · Ctrl+g focus · Ctrl+w width · Ctrl+h height",
+      "↑↓ scroll · Ctrl+g focus · Ctrl+w width · Ctrl+h height",
     );
+  });
+
+  it("applies precedence: env vars > sidechat.json shortcuts > built-in defaults", () => {
+    const bindings = resolveSideShortcutBindings(
+      { PI_SIDE_FOCUS_KEYS: "ctrl+g", PI_SIDE_HEIGHT_KEYS: "" },
+      { focus: "alt+g", width: ["ctrl+,", "ctrl+w"], height: "alt+h" },
+    );
+    expect(bindings).toEqual({
+      focus: ["ctrl+g"],
+      width: ["ctrl+,", "ctrl+w"],
+      height: [],
+    });
   });
 
   it("names only the first key of a multi-key list in the hint", () => {

@@ -56,15 +56,13 @@ describe("Side composer completion with real Pi input", () => {
     expect(overlay.getDraft()).toBe("/side:thinking ");
   });
 
-  it("dismisses completion on first Escape and the overlay on the next", () => {
+  it("dismisses completion on Escape", () => {
     const { overlay, dismiss } = fixture();
     overlay.handleInput("/side:");
     overlay.handleInput(escape);
     expect(dismiss).not.toHaveBeenCalled();
     expect(overlay.getDraft()).toBe("/side:");
     expect(overlay.render(80).join("\n")).not.toContain("→ /side:");
-    overlay.handleInput(escape);
-    expect(dismiss).toHaveBeenCalledTimes(1);
     overlay.handleInput("a");
     expect(overlay.render(80).join("\n")).toContain("→ /side:ask");
   });

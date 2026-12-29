@@ -45,6 +45,7 @@ import {
   type TUI,
   type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
+import { readGlobalSideShortcutsSync, readSideOverlayConfig, type SideOverlayLayoutMode } from "./side-config";
 import { loadSideExtensionResources, readSideExtensionSources, readSideProviderExtensionSources, readSideWorkspaceMode } from "./side-extension-tools";
 import {
   SIDE_SHORTCUT_TOGGLES,
@@ -56,7 +57,7 @@ import {
 import { createSideSshWorkspace, type SideSshWorkspace } from "./side-ssh-workspace";
 
 export const SIDE_COMMANDS = [
-  { name: "side", description: "Continue a side conversation in a focused Side modal. Add --save to also persist a visible note." },
+  { name: "side", description: "Toggle the Side modal, or ask a side question. Add --save to also persist a visible note." },
   { name: "side:tangent", description: "Start or continue a contextless Side tangent in the focused Side modal." },
   { name: "side:ask", description: "Ask a read-only side question: inherits main-session context but exposes only read/grep/find/ls tools." },
   { name: "side:new", description: "Start a fresh Side thread with main-session context. Optionally ask the first question immediately." },
@@ -74,13 +75,12 @@ const SIDE_ENTRY_TYPE = "side-thread-entry";
 const SIDE_RESET_TYPE = "side-thread-reset";
 const SIDE_MODEL_OVERRIDE_TYPE = "side-model-override";
 const SIDE_THINKING_OVERRIDE_TYPE = "side-thinking-override";
-const SIDE_SHORTCUT_BINDINGS = resolveSideShortcutBindings();
+const SIDE_SHORTCUT_BINDINGS = resolveSideShortcutBindings(process.env, readGlobalSideShortcutsSync(getAgentDir()));
 
 function matchesSideShortcut(data: string, action: SideShortcutAction): boolean {
   return SIDE_SHORTCUT_BINDINGS[action].some((shortcut) => matchesKey(data, shortcut));
 }
 
-export type SideOverlayLayoutMode = "window" | "full";
 const SIDE_LAYOUT_MODE_CYCLE: readonly SideOverlayLayoutMode[] = ["window", "full"];
 
 function nextSidePreset<T>(cycle: readonly T[], current: T): T {
@@ -1619,9 +1619,6 @@ export class SideOverlayComponent extends Container implements Focusable {
       this.followTranscript = true;
       this.onSubmitCallback(value);
     };
-    this.input.onEscape = () => {
-      this.onDismissCallback();
-    };
 
     if (this.managesMouseReporting) {
       this.tui.terminal?.write?.("\x1b[?1000h\x1b[?1006h");
@@ -1642,10 +1639,6 @@ export class SideOverlayComponent extends Container implements Focusable {
 
       if (this.handleCompletionInput(data)) return;
 
-      if (keybindings.matches(data, "tui.select.cancel")) {
-        this.onDismissCallback();
-        return;
-      }
       originalHandleInput(data);
       this.updateCompletions();
       this.tui.requestRender();
@@ -2040,7 +2033,7 @@ export class SideOverlayComponent extends Container implements Focusable {
 
     this.rebuildTranscriptLines();
 
-    const status = this.getStatus() ?? "Ready. Enter submits; Escape dismisses without clearing.";
+    const status = this.getStatus() ?? "Ready. Enter submits; /side dismisses without clearing.";
     this.statusTextValue = status;
     this.hintsTextValue = buildSideShortcutHint(SIDE_SHORTCUT_BINDINGS);
     this.tui.requestRender();
@@ -2112,9 +2105,12 @@ export default function (pi: ExtensionAPI) {
     overlayRuntime = null;
   }
 
-  function toggleOverlayFocus(): void {
+  async function toggleOverlayFocus(ctx: ExtensionContext | ExtensionCommandContext): Promise<void> {
     const handle = overlayRuntime?.handle;
     if (!handle) {
+      if (canRenderSideOverlay(ctx)) {
+        await ensureOverlay(ctx);
+      }
       return;
     }
 
@@ -2338,21 +2334,26 @@ export default function (pi: ExtensionAPI) {
   }
 
   /**
-   * Escape behaves differently depending on whether the Side side session is
+   * Dismiss behaves differently depending on whether the Side session is
    * currently doing work:
    *
-   * - streaming: the first Escape aborts the in-flight request but keeps the
+   * - streaming: the first dismiss aborts the in-flight request but keeps the
    *   overlay open (so the partial transcript stays readable and the thread
-   *   remains usable). A second Escape dismisses, even while cancellation settles.
-   * - idle: Escape dismisses the overlay immediately (previous behavior).
+   *   remains usable). A second dismiss closes the overlay, even while cancellation settles.
+   * - idle: closes the overlay immediately.
    */
+  function abortDismissHint(): string {
+    return `Run /side or press Ctrl+C to dismiss.${shortcutHint("focus", "to switch focus.")}`;
+  }
+
   async function dismissOrAbortOverlaySession(): Promise<void> {
     const sessionRuntime = activeSideSession;
     if (sessionRuntime?.session.isStreaming && !sessionRuntime.abortPromise) {
-      setOverlayStatus("⏹ Aborting. Press Esc again to dismiss the Side overlay.");
+      const dismissHint = abortDismissHint();
+      setOverlayStatus(`⏹ Aborting. ${dismissHint}`);
       await requestSideSessionAbort(sessionRuntime);
       if (activeSideSession === sessionRuntime && overlayRuntime) {
-        setOverlayStatus("⏹ Aborted. Press Esc again to dismiss the Side overlay.");
+        setOverlayStatus(`⏹ Aborted. ${dismissHint}`);
       }
       return;
     }
@@ -2764,6 +2765,10 @@ export default function (pi: ExtensionAPI) {
       if (!question) {
         if (!canRenderSideOverlay(ctx)) {
           notifyInlineQuestionRequired(ctx, "/side");
+          return true;
+        }
+        if (overlayRuntime?.handle) {
+          await dismissOrAbortOverlaySession();
           return true;
         }
         await ensureSideSession(ctx, pendingMode);
@@ -3317,7 +3322,7 @@ export default function (pi: ExtensionAPI) {
       if (response.stopReason === "aborted") {
         const abortedTurnId = transcriptState.currentTurnId ?? transcriptState.lastTurnId;
         finishTranscriptTurn(transcriptState, abortedTurnId, "aborted");
-        setOverlayStatus("⏹ Aborted. Press Esc again to dismiss the Side overlay.", ctx);
+        setOverlayStatus(`⏹ Aborted. ${abortDismissHint()}`, ctx);
         return;
       }
       if (response.stopReason === "error") {
@@ -3545,6 +3550,13 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("session_start", async (_event, ctx) => {
     lastTurnSystemPrompt = undefined;
+    const overlayConfig = await readSideOverlayConfig({
+      cwd: ctx.cwd,
+      agentDir: getAgentDir(),
+      projectTrusted: ctx.isProjectTrusted?.() ?? false,
+    });
+    overlayWidthMode = overlayConfig.width;
+    overlayHeightMode = overlayConfig.height;
     await restoreThread(ctx);
   });
 
@@ -3558,22 +3570,22 @@ export default function (pi: ExtensionAPI) {
     dismissOverlay();
   });
 
-  // Registered with pi so a toggle still fires while the overlay is open but unfocused.
-  const shortcutToggles: Record<SideShortcutAction, { description: string; run: () => void | Promise<void> }> = {
+  // Registered with pi so a toggle still fires while the overlay is open but unfocused (or closed for focus).
+  const shortcutToggles: Record<SideShortcutAction, { description: string; run: (ctx: ExtensionContext) => void | Promise<void> }> = {
     focus: {
-      description: "Toggle Side overlay focus while leaving it open.",
-      run: toggleOverlayFocus,
+      description: "Open Side overlay or toggle its focus.",
+      run: (ctx) => toggleOverlayFocus(ctx),
     },
     width: {
       description: "Toggle the Side overlay between window and full-width layouts.",
-      run: () => {
-        if (overlayRuntime && lastUiContext) return toggleOverlayWidth(lastUiContext);
+      run: (ctx) => {
+        if (overlayRuntime) return toggleOverlayWidth(ctx);
       },
     },
     height: {
       description: "Toggle the Side overlay between its window and full heights.",
-      run: () => {
-        if (overlayRuntime && lastUiContext) toggleOverlayHeight(lastUiContext);
+      run: (ctx) => {
+        if (overlayRuntime) toggleOverlayHeight(ctx);
       },
     },
   };
@@ -3584,8 +3596,8 @@ export default function (pi: ExtensionAPI) {
     for (const shortcut of SIDE_SHORTCUT_BINDINGS[action]) {
       pi.registerShortcut(shortcut, {
         description,
-        handler: async () => {
-          await run();
+        handler: async (ctx) => {
+          await run(ctx);
         },
       });
     }
