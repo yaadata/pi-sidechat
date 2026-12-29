@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 
 ## [0.1.0] - 2026-12-29
 
-Initial `pi-sidechat` release (forked from `pi-btw@0.11.1`).
+Initial `@yaadata/pi-sidechat` release (forked from `pi-btw@0.11.1`).
 
 ### Added
 - Configurable overlay layout defaults in `sidechat.json` via `"overlay": "window" | "full"` or `{ "width", "height" }` (global + trusted project override, applied on `session_start`).
@@ -12,7 +12,7 @@ Initial `pi-sidechat` release (forked from `pi-btw@0.11.1`).
 - Added a `quit` shortcut (`Ctrl+C` default inside the modal on an empty draft, configurable via `PI_SIDE_QUIT_KEYS` / `shortcuts.quit`) that aborts if streaming, or dismisses the overlay and clears the thread (same as `/side:quit`).
 
 ### Changed
-- Renamed package from `pi-btw` to `pi-sidechat` and replaced `/btw` and `/btw:*` commands with `/side` and `/side:*` (`/btw:clear` → `/side:quit`).
+- Renamed package from `pi-btw` to `@yaadata/pi-sidechat` and replaced `/btw` and `/btw:*` commands with `/side` and `/side:*` (`/btw:clear` → `/side:quit`).
 - Renamed config files (`btw.json` → `sidechat.json`), shortcut env vars (`PI_BTW_FOCUS_KEYS` → `PI_SIDE_TOGGLE_KEYS`, `PI_BTW_WIDTH_KEYS` → `PI_SIDE_WIDTH_KEYS`, `PI_BTW_HEIGHT_KEYS` → `PI_SIDE_HEIGHT_KEYS`), session entry types (`btw-*` → `side-*`), extension/test/skill files, and UI labels (`Side Chat` modal title, `Quit Sidechat.` notification).
 - Renamed the `focus` shortcut action to `toggle` (the sole global shortcut) and changed it to open the overlay when closed and hide/show it when open; `width`, `height`, and `quit` are modal-scoped.
 - Changed `/side` with no arguments to toggle the overlay open/closed (or unhide it if hidden).

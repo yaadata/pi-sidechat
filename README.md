@@ -1,7 +1,7 @@
 # pi-sidechat
 
 [![CI](https://github.com/yaadata/pi-sidechat/actions/workflows/ci.yml/badge.svg)](https://github.com/yaadata/pi-sidechat/actions/workflows/ci.yml)
-[![npm version](https://img.shields.io/npm/v/pi-sidechat.svg)](https://www.npmjs.com/package/pi-sidechat)
+[![npm version](https://img.shields.io/npm/v/%40yaadata%2Fpi-sidechat.svg)](https://www.npmjs.com/package/@yaadata/pi-sidechat)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A small [pi](https://github.com/earendil-works/pi-mono) extension that adds a `/side` side conversation channel.
@@ -35,7 +35,7 @@ on each PR and weekly. Pi 1.5.0 requires Node.js 22.19.0 or newer.
 ### From npm
 
 ```bash
-pi install npm:pi-sidechat
+pi install npm:@yaadata/pi-sidechat
 ```
 
 ### From git

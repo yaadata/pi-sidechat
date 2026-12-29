@@ -1,5 +1,5 @@
 {
-  "name": "pi-sidechat",
+  "name": "@yaadata/pi-sidechat",
   "version": "0.1.0",
   "description": "A pi extension for parallel side conversations with /side",
   "type": "module",
