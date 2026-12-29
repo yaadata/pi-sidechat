@@ -205,7 +205,7 @@ Side is implemented as an actual pi sub-session with its own in-memory session s
 
 Side loads no extensions by default. To enable tools such as `web_search` and
 `fetch_content` in `/side` and `/side:tangent`, create
-`~/.pi/agent/side.json` (or `side.json` in your `PI_CODING_AGENT_DIR`):
+`~/.pi/agent/sidechat.json` (or `sidechat.json` in your `PI_CODING_AGENT_DIR`):
 
 ```json
 {
@@ -213,7 +213,7 @@ Side loads no extensions by default. To enable tools such as `web_search` and
 }
 ```
 
-A trusted project's `.pi/side.json` can override this list. Lists replace rather
+A trusted project's `.pi/sidechat.json` can override this list. Lists replace rather
 than merge; `{"extensions": []}` disables global Side extensions for that
 project. An omitted `extensions` key inherits the global list. Untrusted
 projects do not contribute configuration. Config is read when a child session
@@ -278,7 +278,7 @@ read-only and tool-free only for Pi tools. See pi-cursor-sdk's
 Side uses local tools by default, even when the parent uses an SSH workspace.
 The overlay identifies its workspace, and the capability note tells the child
 where its tools operate. To use the active parent SSH workspace, set this in
-`~/.pi/agent/side.json` or a trusted project's `.pi/side.json`:
+`~/.pi/agent/sidechat.json` or a trusted project's `.pi/sidechat.json`:
 
 ```json
 {

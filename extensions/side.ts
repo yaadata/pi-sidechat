@@ -308,7 +308,7 @@ const PROVIDER_OWNERSHIP_ERROR = /native session request receipt|provider owners
 
 export function explainProviderOwnershipError(message: string): string {
   return PROVIDER_OWNERSHIP_ERROR.test(message)
-    ? `${message}\nSide needs this model's provider extension loaded in its own session. Add it to "providerExtensions" in side.json (for example {"providerExtensions": ["npm:pi-cursor-sdk"]}), then run /side:clear.`
+    ? `${message}\nSide needs this model's provider extension loaded in its own session. Add it to "providerExtensions" in sidechat.json (for example {"providerExtensions": ["npm:pi-cursor-sdk"]}), then run /side:clear.`
     : message;
 }
 

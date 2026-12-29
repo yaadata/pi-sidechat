@@ -74,7 +74,7 @@ async function fixture(withExtension = false, withToolHistory = false, receiptPr
         pi.registerTool({name:'lookup_fact',label:'Lookup',description:'Look up a fact',parameters:{type:'object',properties:{}},execute:async()=>({content:[{type:'text',text:'fixture fact'}],details:{}})});
       }
     `);
-    await writeFile(join(agentDir, "side.json"), JSON.stringify({ extensions: [extension] }));
+    await writeFile(join(agentDir, "sidechat.json"), JSON.stringify({ extensions: [extension] }));
   }
 
   const requests: Array<{ prompt: string; messages: Context["messages"]; tools: string[] }> = [];
@@ -88,7 +88,7 @@ async function fixture(withExtension = false, withToolHistory = false, receiptPr
     await writeFile(sideCopy, RECEIPT_PROVIDER_EXTENSION);
     parentExtensionPaths.push(parentCopy);
     if (receiptProvider === "configured") {
-      await writeFile(join(agentDir, "side.json"), JSON.stringify({ providerExtensions: [sideCopy] }));
+      await writeFile(join(agentDir, "sidechat.json"), JSON.stringify({ providerExtensions: [sideCopy] }));
     }
     vi.stubGlobal(Symbol.for("side-test-receipt-stream") as unknown as string, (model: { api: string; provider: string; id: string }, context: Context, owned: boolean) => {
       const compat = piAI as typeof piAI & { getCurrentTools?: (messages: Context["messages"]) => Tool[] };
@@ -377,7 +377,7 @@ describe("Side commands with the real Pi SDK", () => {
         });
       }
     `);
-    await writeFile(join(agentDir, "side.json"), JSON.stringify({ extensions: [mutator] }));
+    await writeFile(join(agentDir, "sidechat.json"), JSON.stringify({ extensions: [mutator] }));
     await writeFile(join(agentDir, "settings.json"), JSON.stringify({ compaction: { keepRecentTokens: 1 } }));
     const before = structuredClone(sessionManager.getEntries());
 

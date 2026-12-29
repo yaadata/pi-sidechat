@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 - Renamed package from `pi-btw` to `pi-sidechat` and replaced `/btw` and `/btw:*` commands with `/side` and `/side:*`.
-- Renamed config files (`btw.json` → `side.json`), shortcut env vars (`PI_BTW_*` → `PI_SIDE_*`), session entry types (`btw-*` → `side-*`), extension/test/skill files, and UI labels from `BTW` to `Side`.
+- Renamed config files (`btw.json` → `sidechat.json`), shortcut env vars (`PI_BTW_*` → `PI_SIDE_*`), session entry types (`btw-*` → `side-*`), extension/test/skill files, and UI labels from `BTW` to `Side`.
 
 ## [0.11.1] - 2026-12-21
 

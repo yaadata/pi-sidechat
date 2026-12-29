@@ -58,9 +58,9 @@ async function readConfig(path: string, lists: readonly SideSourceList[]): Promi
 
 /** Project lists replace global lists, including an explicit empty list. */
 async function readSourceList(list: SideSourceList, options: { cwd: string; agentDir: string; projectTrusted: boolean }): Promise<string[]> {
-  const globalConfig = await readConfig(join(options.agentDir, "side.json"), [list]);
+  const globalConfig = await readConfig(join(options.agentDir, "sidechat.json"), [list]);
   const projectConfig = options.projectTrusted
-    ? await readConfig(join(options.cwd, ".pi", "side.json"), [list])
+    ? await readConfig(join(options.cwd, ".pi", "sidechat.json"), [list])
     : undefined;
   return projectConfig?.[list] ?? globalConfig?.[list] ?? [];
 }
@@ -91,8 +91,8 @@ export async function readSideWorkspaceMode(options: {
   agentDir: string;
   projectTrusted: boolean;
 }): Promise<"local" | "ssh"> {
-  const globalConfig = await readConfig(join(options.agentDir, "side.json"), []);
-  const projectConfig = options.projectTrusted ? await readConfig(join(options.cwd, ".pi", "side.json"), []) : undefined;
+  const globalConfig = await readConfig(join(options.agentDir, "sidechat.json"), []);
+  const projectConfig = options.projectTrusted ? await readConfig(join(options.cwd, ".pi", "sidechat.json"), []) : undefined;
   return projectConfig?.workspace ?? globalConfig?.workspace ?? "local";
 }
 

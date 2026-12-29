@@ -66,37 +66,37 @@ describe("Side extension config", () => {
 
   it("resolves and deduplicates local paths relative to their owning config", async () => {
     const options = await fixture();
-    await write(join(options.agentDir, "side.json"), JSON.stringify({ extensions: ["./web.ts", "./web.ts", "npm:pi-web-access@0.35.0"] }));
+    await write(join(options.agentDir, "sidechat.json"), JSON.stringify({ extensions: ["./web.ts", "./web.ts", "npm:pi-web-access@0.35.0"] }));
     expect(await readSideExtensionSources(options)).toEqual([
       join(options.agentDir, "web.ts"), "npm:pi-web-access@0.35.0",
     ]);
-    await write(join(options.cwd, ".pi", "side.json"), JSON.stringify({ extensions: ["./project.ts"] }));
+    await write(join(options.cwd, ".pi", "sidechat.json"), JSON.stringify({ extensions: ["./project.ts"] }));
     expect(await readSideExtensionSources(options)).toEqual([join(options.cwd, ".pi", "project.ts")]);
   });
 
   it("allows a project to disable global extensions with an empty list", async () => {
     const options = await fixture();
-    await write(join(options.agentDir, "side.json"), '{"extensions":["npm:pi-web-access"]}');
-    await write(join(options.cwd, ".pi", "side.json"), '{"extensions":[]}');
+    await write(join(options.agentDir, "sidechat.json"), '{"extensions":["npm:pi-web-access"]}');
+    await write(join(options.cwd, ".pi", "sidechat.json"), '{"extensions":[]}');
     expect(await readSideExtensionSources(options)).toEqual([]);
-    await write(join(options.cwd, ".pi", "side.json"), '{}');
+    await write(join(options.cwd, ".pi", "sidechat.json"), '{}');
     expect(await readSideExtensionSources(options)).toEqual(["npm:pi-web-access"]);
   });
 
   it("does not read untrusted project configuration", async () => {
     const options = await fixture();
-    await write(join(options.agentDir, "side.json"), '{"extensions":["npm:pi-web-access"]}');
-    await write(join(options.cwd, ".pi", "side.json"), 'invalid project config');
+    await write(join(options.agentDir, "sidechat.json"), '{"extensions":["npm:pi-web-access"]}');
+    await write(join(options.cwd, ".pi", "sidechat.json"), 'invalid project config');
     expect(await readSideExtensionSources({ ...options, projectTrusted: false })).toEqual(["npm:pi-web-access"]);
   });
 
   it("inherits workspace independently and lets trusted projects select local tools", async () => {
     const options = await fixture();
     expect(await readSideWorkspaceMode(options)).toBe("local");
-    await write(join(options.agentDir, "side.json"), '{"workspace":"ssh","extensions":["npm:pi-web-access"]}');
-    await write(join(options.cwd, ".pi", "side.json"), '{"extensions":[]}');
+    await write(join(options.agentDir, "sidechat.json"), '{"workspace":"ssh","extensions":["npm:pi-web-access"]}');
+    await write(join(options.cwd, ".pi", "sidechat.json"), '{"extensions":[]}');
     expect(await readSideWorkspaceMode(options)).toBe("ssh");
-    await write(join(options.cwd, ".pi", "side.json"), '{"workspace":"local"}');
+    await write(join(options.cwd, ".pi", "sidechat.json"), '{"workspace":"local"}');
     expect(await readSideWorkspaceMode(options)).toBe("local");
     expect(await readSideWorkspaceMode({ ...options, projectTrusted: false })).toBe("ssh");
     expect(await readSideExtensionSources(options)).toEqual(["npm:pi-web-access"]);
@@ -104,7 +104,7 @@ describe("Side extension config", () => {
 
   it("workspace selection does not resolve or validate extension tools", async () => {
     const options = await fixture();
-    await write(join(options.agentDir, "side.json"), '{"workspace":"ssh","extensions":123}');
+    await write(join(options.agentDir, "sidechat.json"), '{"workspace":"ssh","extensions":123}');
     expect(await readSideWorkspaceMode(options)).toBe("ssh");
     await expect(readSideExtensionSources(options)).rejects.toThrow("extensions");
   });
@@ -112,27 +112,27 @@ describe("Side extension config", () => {
   it("reads provider extensions independently of extension tools, with the same override rules", async () => {
     const options = await fixture();
     expect(await readSideProviderExtensionSources(options)).toEqual([]);
-    await write(join(options.agentDir, "side.json"), '{"providerExtensions":["npm:pi-cursor-sdk","./cursor.ts"],"extensions":123}');
+    await write(join(options.agentDir, "sidechat.json"), '{"providerExtensions":["npm:pi-cursor-sdk","./cursor.ts"],"extensions":123}');
     expect(await readSideProviderExtensionSources(options)).toEqual(["npm:pi-cursor-sdk", join(options.agentDir, "cursor.ts")]);
     await expect(readSideExtensionSources(options)).rejects.toThrow("extensions");
-    await write(join(options.cwd, ".pi", "side.json"), '{"providerExtensions":[]}');
+    await write(join(options.cwd, ".pi", "sidechat.json"), '{"providerExtensions":[]}');
     expect(await readSideProviderExtensionSources(options)).toEqual([]);
     expect(await readSideProviderExtensionSources({ ...options, projectTrusted: false })).toEqual(["npm:pi-cursor-sdk", join(options.agentDir, "cursor.ts")]);
-    await write(join(options.agentDir, "side.json"), '{"providerExtensions":"npm:pi-cursor-sdk"}');
-    await write(join(options.cwd, ".pi", "side.json"), '{}');
+    await write(join(options.agentDir, "sidechat.json"), '{"providerExtensions":"npm:pi-cursor-sdk"}');
+    await write(join(options.cwd, ".pi", "sidechat.json"), '{}');
     await expect(readSideProviderExtensionSources(options)).rejects.toThrow('"providerExtensions" must be an array');
   });
 
   it("rejects unsupported workspace values", async () => {
     const options = await fixture();
-    await write(join(options.agentDir, "side.json"), '{"workspace":"remote"}');
+    await write(join(options.agentDir, "sidechat.json"), '{"workspace":"remote"}');
     await expect(readSideWorkspaceMode(options)).rejects.toThrow('"workspace" must be "local" or "ssh"');
   });
 
   it.each(['{', '[]', 'null', '{"extensions":"web"}', '{"extensions":[4]}', '{"extensions":[" "]}', '{"askExtensions":[]}'])(
     "rejects invalid configuration %s with the filename", async (config) => {
       const options = await fixture();
-      const path = join(options.agentDir, "side.json");
+      const path = join(options.agentDir, "sidechat.json");
       await write(path, config);
       await expect(readSideExtensionSources(options)).rejects.toThrow(`Invalid Side config ${path}`);
     },

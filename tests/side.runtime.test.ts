@@ -1356,12 +1356,12 @@ describe("side runtime behavior", () => {
 
   it("reports loading/config errors without starting a partially configured child", async () => {
     const harness = createHarness();
-    readSideExtensionSourcesMock.mockRejectedValue(new Error("Invalid Side config /test/side.json"));
+    readSideExtensionSourcesMock.mockRejectedValue(new Error("Invalid Side config /test/sidechat.json"));
     await harness.runSessionStart();
     await harness.command("side", "question");
     expect(createAgentSessionMock).not.toHaveBeenCalled();
     expect(harness.notifications.at(-1)).toMatchObject({
-      type: "error", message: expect.stringContaining("Invalid Side config /test/side.json"),
+      type: "error", message: expect.stringContaining("Invalid Side config /test/sidechat.json"),
     });
 
     allowExtensionTools();
