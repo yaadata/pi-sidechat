@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Changed
+- Renamed package from `pi-btw` to `pi-sidechat` and replaced `/btw` and `/btw:*` commands with `/side` and `/side:*`.
+- Renamed config files (`btw.json` → `side.json`), shortcut env vars (`PI_BTW_*` → `PI_SIDE_*`), session entry types (`btw-*` → `side-*`), extension/test/skill files, and UI labels from `BTW` to `Side`.
+
 ## [0.11.1] - 2026-12-21
 
 Supports Pi 0.85.1 through 1.x. Tested with Pi 0.85.1, 1.5.0, and 1.10.0, and with Pi-Bolt 1.5.0.

@@ -11,7 +11,7 @@ import {
   type AgentSession,
   type ResourceLoader,
 } from "@earendil-works/pi-coding-agent";
-import { loadBtwExtensionResources, readBtwExtensionSources, readBtwProviderExtensionSources, readBtwWorkspaceMode } from "../extensions/btw-extension-tools";
+import { loadSideExtensionResources, readSideExtensionSources, readSideProviderExtensionSources, readSideWorkspaceMode } from "../extensions/side-extension-tools";
 
 const roots: string[] = [];
 const sessions: AgentSession[] = [];
@@ -26,7 +26,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "pi-btw-extensions-test-"));
+  const root = await mkdtemp(join(tmpdir(), "pi-sidechat-extensions-test-"));
   roots.push(root);
   const cwd = join(root, "project");
   const agentDir = join(root, "agent");
@@ -59,87 +59,87 @@ async function createSession(options: { cwd: string; agentDir: string; loader: R
   return session;
 }
 
-describe("BTW extension config", () => {
+describe("Side extension config", () => {
   it("defaults to no extensions", async () => {
-    expect(await readBtwExtensionSources(await fixture())).toEqual([]);
+    expect(await readSideExtensionSources(await fixture())).toEqual([]);
   });
 
   it("resolves and deduplicates local paths relative to their owning config", async () => {
     const options = await fixture();
-    await write(join(options.agentDir, "btw.json"), JSON.stringify({ extensions: ["./web.ts", "./web.ts", "npm:pi-web-access@0.35.0"] }));
-    expect(await readBtwExtensionSources(options)).toEqual([
+    await write(join(options.agentDir, "side.json"), JSON.stringify({ extensions: ["./web.ts", "./web.ts", "npm:pi-web-access@0.35.0"] }));
+    expect(await readSideExtensionSources(options)).toEqual([
       join(options.agentDir, "web.ts"), "npm:pi-web-access@0.35.0",
     ]);
-    await write(join(options.cwd, ".pi", "btw.json"), JSON.stringify({ extensions: ["./project.ts"] }));
-    expect(await readBtwExtensionSources(options)).toEqual([join(options.cwd, ".pi", "project.ts")]);
+    await write(join(options.cwd, ".pi", "side.json"), JSON.stringify({ extensions: ["./project.ts"] }));
+    expect(await readSideExtensionSources(options)).toEqual([join(options.cwd, ".pi", "project.ts")]);
   });
 
   it("allows a project to disable global extensions with an empty list", async () => {
     const options = await fixture();
-    await write(join(options.agentDir, "btw.json"), '{"extensions":["npm:pi-web-access"]}');
-    await write(join(options.cwd, ".pi", "btw.json"), '{"extensions":[]}');
-    expect(await readBtwExtensionSources(options)).toEqual([]);
-    await write(join(options.cwd, ".pi", "btw.json"), '{}');
-    expect(await readBtwExtensionSources(options)).toEqual(["npm:pi-web-access"]);
+    await write(join(options.agentDir, "side.json"), '{"extensions":["npm:pi-web-access"]}');
+    await write(join(options.cwd, ".pi", "side.json"), '{"extensions":[]}');
+    expect(await readSideExtensionSources(options)).toEqual([]);
+    await write(join(options.cwd, ".pi", "side.json"), '{}');
+    expect(await readSideExtensionSources(options)).toEqual(["npm:pi-web-access"]);
   });
 
   it("does not read untrusted project configuration", async () => {
     const options = await fixture();
-    await write(join(options.agentDir, "btw.json"), '{"extensions":["npm:pi-web-access"]}');
-    await write(join(options.cwd, ".pi", "btw.json"), 'invalid project config');
-    expect(await readBtwExtensionSources({ ...options, projectTrusted: false })).toEqual(["npm:pi-web-access"]);
+    await write(join(options.agentDir, "side.json"), '{"extensions":["npm:pi-web-access"]}');
+    await write(join(options.cwd, ".pi", "side.json"), 'invalid project config');
+    expect(await readSideExtensionSources({ ...options, projectTrusted: false })).toEqual(["npm:pi-web-access"]);
   });
 
   it("inherits workspace independently and lets trusted projects select local tools", async () => {
     const options = await fixture();
-    expect(await readBtwWorkspaceMode(options)).toBe("local");
-    await write(join(options.agentDir, "btw.json"), '{"workspace":"ssh","extensions":["npm:pi-web-access"]}');
-    await write(join(options.cwd, ".pi", "btw.json"), '{"extensions":[]}');
-    expect(await readBtwWorkspaceMode(options)).toBe("ssh");
-    await write(join(options.cwd, ".pi", "btw.json"), '{"workspace":"local"}');
-    expect(await readBtwWorkspaceMode(options)).toBe("local");
-    expect(await readBtwWorkspaceMode({ ...options, projectTrusted: false })).toBe("ssh");
-    expect(await readBtwExtensionSources(options)).toEqual(["npm:pi-web-access"]);
+    expect(await readSideWorkspaceMode(options)).toBe("local");
+    await write(join(options.agentDir, "side.json"), '{"workspace":"ssh","extensions":["npm:pi-web-access"]}');
+    await write(join(options.cwd, ".pi", "side.json"), '{"extensions":[]}');
+    expect(await readSideWorkspaceMode(options)).toBe("ssh");
+    await write(join(options.cwd, ".pi", "side.json"), '{"workspace":"local"}');
+    expect(await readSideWorkspaceMode(options)).toBe("local");
+    expect(await readSideWorkspaceMode({ ...options, projectTrusted: false })).toBe("ssh");
+    expect(await readSideExtensionSources(options)).toEqual(["npm:pi-web-access"]);
   });
 
   it("workspace selection does not resolve or validate extension tools", async () => {
     const options = await fixture();
-    await write(join(options.agentDir, "btw.json"), '{"workspace":"ssh","extensions":123}');
-    expect(await readBtwWorkspaceMode(options)).toBe("ssh");
-    await expect(readBtwExtensionSources(options)).rejects.toThrow("extensions");
+    await write(join(options.agentDir, "side.json"), '{"workspace":"ssh","extensions":123}');
+    expect(await readSideWorkspaceMode(options)).toBe("ssh");
+    await expect(readSideExtensionSources(options)).rejects.toThrow("extensions");
   });
 
   it("reads provider extensions independently of extension tools, with the same override rules", async () => {
     const options = await fixture();
-    expect(await readBtwProviderExtensionSources(options)).toEqual([]);
-    await write(join(options.agentDir, "btw.json"), '{"providerExtensions":["npm:pi-cursor-sdk","./cursor.ts"],"extensions":123}');
-    expect(await readBtwProviderExtensionSources(options)).toEqual(["npm:pi-cursor-sdk", join(options.agentDir, "cursor.ts")]);
-    await expect(readBtwExtensionSources(options)).rejects.toThrow("extensions");
-    await write(join(options.cwd, ".pi", "btw.json"), '{"providerExtensions":[]}');
-    expect(await readBtwProviderExtensionSources(options)).toEqual([]);
-    expect(await readBtwProviderExtensionSources({ ...options, projectTrusted: false })).toEqual(["npm:pi-cursor-sdk", join(options.agentDir, "cursor.ts")]);
-    await write(join(options.agentDir, "btw.json"), '{"providerExtensions":"npm:pi-cursor-sdk"}');
-    await write(join(options.cwd, ".pi", "btw.json"), '{}');
-    await expect(readBtwProviderExtensionSources(options)).rejects.toThrow('"providerExtensions" must be an array');
+    expect(await readSideProviderExtensionSources(options)).toEqual([]);
+    await write(join(options.agentDir, "side.json"), '{"providerExtensions":["npm:pi-cursor-sdk","./cursor.ts"],"extensions":123}');
+    expect(await readSideProviderExtensionSources(options)).toEqual(["npm:pi-cursor-sdk", join(options.agentDir, "cursor.ts")]);
+    await expect(readSideExtensionSources(options)).rejects.toThrow("extensions");
+    await write(join(options.cwd, ".pi", "side.json"), '{"providerExtensions":[]}');
+    expect(await readSideProviderExtensionSources(options)).toEqual([]);
+    expect(await readSideProviderExtensionSources({ ...options, projectTrusted: false })).toEqual(["npm:pi-cursor-sdk", join(options.agentDir, "cursor.ts")]);
+    await write(join(options.agentDir, "side.json"), '{"providerExtensions":"npm:pi-cursor-sdk"}');
+    await write(join(options.cwd, ".pi", "side.json"), '{}');
+    await expect(readSideProviderExtensionSources(options)).rejects.toThrow('"providerExtensions" must be an array');
   });
 
   it("rejects unsupported workspace values", async () => {
     const options = await fixture();
-    await write(join(options.agentDir, "btw.json"), '{"workspace":"remote"}');
-    await expect(readBtwWorkspaceMode(options)).rejects.toThrow('"workspace" must be "local" or "ssh"');
+    await write(join(options.agentDir, "side.json"), '{"workspace":"remote"}');
+    await expect(readSideWorkspaceMode(options)).rejects.toThrow('"workspace" must be "local" or "ssh"');
   });
 
   it.each(['{', '[]', 'null', '{"extensions":"web"}', '{"extensions":[4]}', '{"extensions":[" "]}', '{"askExtensions":[]}'])(
     "rejects invalid configuration %s with the filename", async (config) => {
       const options = await fixture();
-      const path = join(options.agentDir, "btw.json");
+      const path = join(options.agentDir, "side.json");
       await write(path, config);
-      await expect(readBtwExtensionSources(options)).rejects.toThrow(`Invalid BTW config ${path}`);
+      await expect(readSideExtensionSources(options)).rejects.toThrow(`Invalid Side config ${path}`);
     },
   );
 });
 
-describe("BTW extension SDK integration", () => {
+describe("Side extension SDK integration", () => {
   it("loads only selected extensions and runs startup, real tools, and shutdown headlessly", async () => {
     const options = await fixture();
     const selected = join(options.root, "selected.ts");
@@ -159,9 +159,9 @@ describe("BTW extension SDK integration", () => {
     `);
     const excluded = "export default function() { throw new Error('Excluded factory executed'); }";
     await write(join(options.agentDir, "extensions", "excluded.ts"), excluded);
-    await write(join(options.agentDir, "btw", "extensions", "excluded.ts"), excluded);
+    await write(join(options.agentDir, "side", "extensions", "excluded.ts"), excluded);
     await write(join(options.cwd, ".pi", "extensions", "excluded.ts"), excluded);
-    const loader = await loadBtwExtensionResources({ ...options, sources: [selected], parentExtensionPaths: [] });
+    const loader = await loadSideExtensionResources({ ...options, sources: [selected], parentExtensionPaths: [] });
     expect(loader.getExtensions().errors).toEqual([]);
     expect(loader.getExtensions().extensions.map((extension) => extension.path)).toEqual([selected]);
     expect(loader.getSkills().skills).toEqual([]);
@@ -185,7 +185,7 @@ describe("BTW extension SDK integration", () => {
     const marker = join(options.root, "should-not-exist.txt");
     await write(selected, `import { writeFileSync } from 'node:fs'; export default function() { writeFileSync(${JSON.stringify(marker)}, 'ran'); }`);
     await symlink(selected, alias);
-    await expect(loadBtwExtensionResources({ ...options, sources: [alias], parentExtensionPaths: [selected] })).rejects.toThrow("cannot reload the parent's extension");
+    await expect(loadSideExtensionResources({ ...options, sources: [alias], parentExtensionPaths: [selected] })).rejects.toThrow("cannot reload the parent's extension");
     await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
@@ -193,7 +193,7 @@ describe("BTW extension SDK integration", () => {
     const options = await fixture();
     const selected = join(options.root, "selected.ts");
     await write(selected, "export default function() {};");
-    await expect(loadBtwExtensionResources({ ...options, sources: [selected, join(options.root, "missing.ts")], parentExtensionPaths: [] })).rejects.toThrow("did not resolve to any extensions");
+    await expect(loadSideExtensionResources({ ...options, sources: [selected, join(options.root, "missing.ts")], parentExtensionPaths: [] })).rejects.toThrow("did not resolve to any extensions");
   });
 
   it("keeps parent module state intact when a separate child package starts and stops", async () => {
@@ -204,14 +204,14 @@ describe("BTW extension SDK integration", () => {
       pi.registerTool({name:'web_search',label:'Search',description:'Search',parameters:{type:'object',properties:{}},execute:async()=>({content:[{type:'text',text:String(active)}],details:{}})});
     }`;
     const parentPath = join(options.agentDir, "npm", "web", "index.ts");
-    const childPath = join(options.agentDir, "btw", "web", "index.ts");
+    const childPath = join(options.agentDir, "side", "web", "index.ts");
     await write(parentPath, source);
     await write(childPath, source);
     const parentLoader = new DefaultResourceLoader({ cwd: options.cwd, agentDir: options.agentDir, settingsManager: SettingsManager.inMemory(), noExtensions: true, additionalExtensionPaths: [parentPath], noSkills: true, noThemes: true, noPromptTemplates: true, noContextFiles: true });
     await parentLoader.reload();
     const parent = await createSession({ ...options, loader: parentLoader });
     await parent.bindExtensions({});
-    const childLoader = await loadBtwExtensionResources({ ...options, sources: [childPath], parentExtensionPaths: [parentPath] });
+    const childLoader = await loadSideExtensionResources({ ...options, sources: [childPath], parentExtensionPaths: [parentPath] });
     const child = await createSession({ ...options, loader: childLoader });
     await child.bindExtensions({});
     await child.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });

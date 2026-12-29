@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager, TUI_KEYBINDINGS, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import type { BtwOverlayComponent } from "../extensions/btw";
+import type { SideOverlayComponent } from "../extensions/side";
 import {
   clickAt,
   fillerRows,
@@ -13,7 +13,7 @@ import {
   type OverlayOptions,
 } from "./helpers/overlay-harness";
 
-/** Tool-result folding only: the thinking half lives in btw.collapse.test.ts, because
+/** Tool-result folding only: the thinking half lives in side.collapse.test.ts, because
  * both features share the same clickable-rows mechanism and its overlay-level toggle.
  * Every test here names its own thread, so the overlay comes straight from the harness. */
 
@@ -55,7 +55,7 @@ function threadEndingInTool(): any[] {
 }
 
 /** Screen rows (inside the overlay frame) that paint a tool badge line. */
-function toolBadgeRows(overlay: BtwOverlayComponent): number[] {
+function toolBadgeRows(overlay: SideOverlayComponent): number[] {
   return overlay
     .render(80)
     .map((line, row) => (line.includes("Tool ") ? row : -1))
@@ -63,12 +63,12 @@ function toolBadgeRows(overlay: BtwOverlayComponent): number[] {
 }
 
 /** Screen row of the first tool badge line. */
-function firstToolRow(overlay: BtwOverlayComponent): number {
+function firstToolRow(overlay: SideOverlayComponent): number {
   return overlay.render(80).findIndex((line) => line.includes("Tool "));
 }
 
 /** The painted tool badge row at `width`: frame borders off, padding trimmed. */
-function toolBadgeRowText(overlay: BtwOverlayComponent, width = 80): string {
+function toolBadgeRowText(overlay: SideOverlayComponent, width = 80): string {
   const row = overlay.render(width).find((line) => line.includes("Tool "));
   expect(row).toBeDefined();
   return row!.replace(/^│/, "").replace(/│$/, "").trimEnd();
@@ -80,7 +80,7 @@ function toolBadgeRowText(overlay: BtwOverlayComponent, width = 80): string {
  * starts straight at its output. Reads the row after the badge, so the badge row
  * must fit `width`.
  */
-function toolResultHeader(overlay: BtwOverlayComponent, width = 80): string | undefined {
+function toolResultHeader(overlay: SideOverlayComponent, width = 80): string | undefined {
   const frame = overlay.render(width);
   const badge = frame.findIndex((line) => line.includes("Tool "));
   for (const line of frame.slice(badge + 1)) {
@@ -96,7 +96,7 @@ function toolResultHeader(overlay: BtwOverlayComponent, width = 80): string | un
  * Painted rows of a block below its badge line and any header, borders stripped.
  * Ends at the first blank row, which is what separates two blocks.
  */
-function toolBlockRows(overlay: BtwOverlayComponent, width = 80): string[] {
+function toolBlockRows(overlay: SideOverlayComponent, width = 80): string[] {
   const frame = overlay.render(width);
   const badge = frame.findIndex((line) => line.includes("Tool "));
   const rows: string[] = [];
@@ -117,7 +117,7 @@ function toolOverlay(options: OverlayOptions = {}) {
   return makeOverlay({ entries: singleToolThread(), ...options });
 }
 
-describe("BTW overlay tool result collapse", () => {
+describe("Side overlay tool result collapse", () => {
   it("collapses tool results by default behind a five-line preview and hint", () => {
     const overlay = toolOverlay();
     const window = transcriptText(overlay);
@@ -202,7 +202,7 @@ describe("BTW overlay tool result collapse", () => {
     const rows = toolBlockRows(overlay);
     expect(rows.length).toBeGreaterThan(1); // the result really was cut into rows
     for (const row of rows) {
-      expect(row.startsWith("    ")).toBe(true); // BTW_BLOCK_INDENT on every row
+      expect(row.startsWith("    ")).toBe(true); // SIDE_BLOCK_INDENT on every row
     }
     expect(rows.at(-1)).toContain("TAIL");
   });

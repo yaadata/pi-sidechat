@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { Text, TuiAltScreen, type Terminal, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { BtwOverlayComponent } from "../extensions/btw";
+import { SideOverlayComponent } from "../extensions/side";
 import { makeOverlay, pinTerminalRows } from "./helpers/overlay-harness";
 
-type Transcript = ReturnType<ConstructorParameters<typeof BtwOverlayComponent>[3]>;
+type Transcript = ReturnType<ConstructorParameters<typeof SideOverlayComponent>[3]>;
 
 function fixture(widthMode: "window" | "full" = "window", short = false, tui?: TUI) {
   const requestRender = vi.fn();
@@ -65,7 +65,7 @@ function foldFixture(tui: TUI) {
   return { overlay, entries };
 }
 
-function visibleText(overlay: BtwOverlayComponent) {
+function visibleText(overlay: SideOverlayComponent) {
   return overlay.render(80).join("\n");
 }
 
@@ -75,9 +75,9 @@ function visibleText(overlay: BtwOverlayComponent) {
  * transcript rows is that Pi's own dispatcher turns a press/release pair into a
  * `click` event and hands it back to the overlay under the pointer. Handing
  * `handleMouse` a hand-built event would only re-test the component, which
- * tests/btw.collapse.test.ts already does.
+ * tests/side.collapse.test.ts already does.
  */
-async function mountFullscreen(create: (tui: TUI) => BtwOverlayComponent) {
+async function mountFullscreen(create: (tui: TUI) => SideOverlayComponent) {
   vi.useFakeTimers();
   const { terminal, input } = fakeTerminal();
   const tui = new TuiAltScreen(terminal, false, undefined, { wheelScrollLines: 3 });
@@ -133,14 +133,14 @@ async function mountFullscreen(create: (tui: TUI) => BtwOverlayComponent) {
   };
 }
 
-function hiddenLines(overlay: BtwOverlayComponent) {
+function hiddenLines(overlay: SideOverlayComponent) {
   const match = visibleText(overlay).match(/↑(\d+) ↓(\d+)/);
   return match ? { above: Number(match[1]), below: Number(match[2]) } : { above: 0, below: 0 };
 }
 
 pinTerminalRows(30);
 
-describe("BTW overlay mouse scrolling", () => {
+describe("Side overlay mouse scrolling", () => {
   it.each(["window", "full"] as const)("consumes normalized wheel events and scrolls the %s overlay", (widthMode) => {
     const { overlay, write, requestRender, submit, dismiss } = fixture(widthMode);
     overlay.setDraft("keep this draft");
@@ -186,7 +186,7 @@ describe("BTW overlay mouse scrolling", () => {
     // deliberately NOT asserted here any more: this diff gives the thinking and
     // tool-result header rows a click handler, so "a click is never consumed" is
     // no longer an invariant of this component. What a click may and may not
-    // toggle is covered by tests/btw.collapse.test.ts.
+    // toggle is covered by tests/side.collapse.test.ts.
     const { overlay } = fixture();
     overlay.focused = false;
     const before = visibleText(overlay);
@@ -238,16 +238,16 @@ describe("BTW overlay mouse scrolling", () => {
     const { overlay } = fixture();
     overlay.setDraft("/");
     const before = visibleText(overlay);
-    const selected = before.split("\n").find((line) => line.includes("→ /btw "));
+    const selected = before.split("\n").find((line) => line.includes("→ /side "));
     expect(selected).toBeDefined();
     overlay.handleMouse(mouseEvent("wheel", -3));
-    expect(visibleText(overlay).split("\n").find((line) => line.includes("→ /btw "))).toBe(selected);
+    expect(visibleText(overlay).split("\n").find((line) => line.includes("→ /side "))).toBe(selected);
     expect(overlay.getDraft()).toBe("/");
     expect(hiddenLines(overlay).below).toBe(3);
   });
 });
 
-it("routes real fullscreen wheel input to BTW without scrolling the main viewport", async () => {
+it("routes real fullscreen wheel input to Side without scrolling the main viewport", async () => {
   vi.useFakeTimers();
   const { terminal, input } = fakeTerminal();
   const tui = new TuiAltScreen(terminal, false, undefined, { wheelScrollLines: 3 });
@@ -269,7 +269,7 @@ it("routes real fullscreen wheel input to BTW without scrolling the main viewpor
     expect(tui.viewportTop).toBe(initialMainTop);
     expect(rawInput).not.toHaveBeenCalled();
 
-    // Release keyboard focus to the main view before scrolling outside BTW.
+    // Release keyboard focus to the main view before scrolling outside Side.
     // Pi 0.85.x forwards unhandled wheels to a focused overlay, whereas newer
     // Pi versions route them to the underlying viewport.
     handle.unfocus();
@@ -278,7 +278,7 @@ it("routes real fullscreen wheel input to BTW without scrolling the main viewpor
     expect(tui.viewportTop).toBe(initialMainTop - 3);
     expect(hiddenLines(overlay).above).toBe(initialOverlay.above - 3);
 
-    // A visible but unfocused BTW window must scroll under the pointer without
+    // A visible but unfocused Side window must scroll under the pointer without
     // reclaiming the main editor's keyboard focus.
     input(`\x1b[<64;${bounds!.col + 6};${bounds!.row + 6}M`);
     await vi.advanceTimersByTimeAsync(40);
@@ -293,7 +293,7 @@ it("routes real fullscreen wheel input to BTW without scrolling the main viewpor
   }
 });
 
-describe("BTW overlay clicks through the real fullscreen dispatcher", () => {
+describe("Side overlay clicks through the real fullscreen dispatcher", () => {
   it("expands a folded thinking block and tool result from SGR press and release bytes", async () => {
     const harness = await mountFullscreen((tui) => foldFixture(tui).overlay);
     try {

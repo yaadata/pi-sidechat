@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BtwOverlayComponent } from "../extensions/btw";
+import type { SideOverlayComponent } from "../extensions/side";
 import {
   clickAt,
   fillerRows,
@@ -12,12 +12,12 @@ import {
 } from "./helpers/overlay-harness";
 
 /** Overlay over the shared two-turn thread unless the test names its own entries. */
-function makeOverlay(options: OverlayOptions = {}): BtwOverlayComponent {
+function makeOverlay(options: OverlayOptions = {}): SideOverlayComponent {
   return makeBaseOverlay({ entries: twoTurnThinkingThread(), ...options });
 }
 
 /** Screen rows (inside the overlay frame) that show a Thinking badge in the rendered frame. */
-function thinkingRowsInFrame(overlay: BtwOverlayComponent): number[] {
+function thinkingRowsInFrame(overlay: SideOverlayComponent): number[] {
   return overlay
     .render(80)
     .map((line, row) => (line.includes("Thinking") ? row : -1))
@@ -29,7 +29,7 @@ function thinkingRowsInFrame(overlay: BtwOverlayComponent): number[] {
  * empty expanded. The header row itself stays in both states, matching the main
  * session's `Thinking...` label.
  */
-function thinkingFolds(overlay: BtwOverlayComponent): string[] {
+function thinkingFolds(overlay: SideOverlayComponent): string[] {
   return overlay
     .render(80)
     .filter((line) => line.includes("Thinking"))
@@ -40,15 +40,15 @@ function thinkingFolds(overlay: BtwOverlayComponent): string[] {
  * The overlay's own per-block fold state. It lives on the component, so the tests
  * reach through the private fields instead of through a separate object.
  */
-function thinkingState(overlay: BtwOverlayComponent): any {
+function thinkingState(overlay: SideOverlayComponent): any {
   return (overlay as any).collapse.thinking;
 }
 
-function toggledEntryIds(overlay: BtwOverlayComponent): number[] {
+function toggledEntryIds(overlay: SideOverlayComponent): number[] {
   return [...thinkingState(overlay).overrides.keys()];
 }
 
-function clickAndGetToggled(overlay: BtwOverlayComponent, row: number): number[] {
+function clickAndGetToggled(overlay: SideOverlayComponent, row: number): number[] {
   thinkingState(overlay).overrides.clear();
   overlay.handleMouse(clickAt(row));
   return toggledEntryIds(overlay);
@@ -78,7 +78,7 @@ function threadWithThinkingAboveBottom(filler: number): any[] {
 
 /**
  * One-turn thread with a single thinking block. Replacing one of these with
- * another models /btw:new / btw:clear: ids restart, so the new thread reuses the
+ * another models /side:new / side:clear: ids restart, so the new thread reuses the
  * id of the block that was clicked. Thinking renders visible, so a per-entry
  * click is a collapse override.
  */
@@ -91,7 +91,7 @@ function singleThinkingThread(thinking: string): any[] {
 
 pinTerminalRows(30);
 
-describe("BTW overlay thinking click hit-testing", () => {
+describe("Side overlay thinking click hit-testing", () => {
   it.each(["window", "full"] as const)(
     "maps rendered badge rows to the right entries in %s width mode",
     (widthMode) => {

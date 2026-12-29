@@ -3,17 +3,17 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createBtwSshWorkspace, type BtwSshWorkspace } from "../extensions/btw-ssh-workspace";
+import { createSideSshWorkspace, type SideSshWorkspace } from "../extensions/side-ssh-workspace";
 
 const roots: string[] = [];
-const workspaces: BtwSshWorkspace[] = [];
+const workspaces: SideSshWorkspace[] = [];
 afterEach(async () => {
   await Promise.all(workspaces.splice(0).map((workspace) => workspace.dispose()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "pi-btw-ssh-test-"));
+  const root = await mkdtemp(join(tmpdir(), "pi-sidechat-ssh-test-"));
   roots.push(root);
   const source = join(root, "ssh-backend.mjs");
   await writeFile(source, `
@@ -54,7 +54,7 @@ async function fixture() {
         grep: async (path,pattern,options) => { record('grep',path); return [{path:'src/main.ts',toolPath:'/__remote__/srv/project/src/main.ts',lineNumber:2,line:'remote-only sentinel'}]; },
       }};
     }
-    export default function() { throw new Error('Parent extension factory must not run in BTW'); }
+    export default function() { throw new Error('Parent extension factory must not run in Side'); }
   `.replace('first line\nremote-only sentinel\nlast line\n', 'first line\\nremote-only sentinel\\nlast line\\n'));
   const backend = await import(/* @vite-ignore */ pathToFileURL(source).href);
   const state = { version: 2, target: "test-host", port: 2222, configFile: "/test/ssh-config", remotePlatform: "unix", remoteShell: "bash", remoteCwd: "/srv/project", remoteHome: "/home/test" };
@@ -66,18 +66,18 @@ async function fixture() {
   };
   const ctx = { cwd: root, sessionManager: { getBranch: () => entries } };
   const create = async (readonly = false) => {
-    const workspace = await createBtwSshWorkspace(pi as never, ctx as never, readonly);
+    const workspace = await createSideSshWorkspace(pi as never, ctx as never, readonly);
     workspaces.push(workspace);
     return workspace;
   };
-  const execute = (workspace: BtwSshWorkspace, name: string, args: unknown) => {
+  const execute = (workspace: SideSshWorkspace, name: string, args: unknown) => {
     const tool = workspace.tools.find((tool) => tool.name === name)!;
     return tool.execute("fixture", tool.prepareArguments?.(args) ?? args, undefined, undefined, ctx as never);
   };
   return { root, backend, entries, state, listeners, create, execute, pi, ctx };
 }
 
-describe("BTW SSH workspace backend", () => {
+describe("Side SSH workspace backend", () => {
   it("reads, writes, edits, and runs shells through a separate remote backend", async () => {
     const { create, execute, backend } = await fixture();
     const workspace = await create();
@@ -147,9 +147,9 @@ describe("BTW SSH workspace backend", () => {
     if (change === "event") for (const listener of listeners) listener({ status: "started" });
     if (change === "disconnect") backend.disconnect(new Error("connection reset"));
     const before = backend.calls.length;
-    await expect(execute(workspace, "write", { path: "notes.txt", content: "must not write" })).rejects.toThrow("/btw:clear");
+    await expect(execute(workspace, "write", { path: "notes.txt", content: "must not write" })).rejects.toThrow("/side:clear");
     expect(backend.calls).toHaveLength(before);
-    expect(() => workspace.assertCurrent()).toThrow("/btw:clear");
+    expect(() => workspace.assertCurrent()).toThrow("/side:clear");
   });
 
   it("rejects missing parent SSH state rather than returning local tools", async () => {

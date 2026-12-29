@@ -12,7 +12,7 @@ import {
   SettingsManager,
   type AgentSession,
 } from "@earendil-works/pi-coding-agent";
-import btwExtension from "../extensions/btw";
+import sideExtension from "../extensions/side";
 
 const roots: string[] = [];
 const sessions: AgentSession[] = [];
@@ -31,7 +31,7 @@ afterEach(async () => {
 // from this same extension instance, issued by its before_provider_headers hook once its
 // session has started. It also registers tools at session_start and activates them.
 const RECEIPT_PROVIDER_EXTENSION = `
-  const receipts = (globalThis[Symbol.for("btw-test-receipts")] ??= new WeakMap());
+  const receipts = (globalThis[Symbol.for("side-test-receipts")] ??= new WeakMap());
   export default function (pi) {
     const binding = { active: false };
     pi.on("session_start", () => {
@@ -49,14 +49,14 @@ const RECEIPT_PROVIDER_EXTENSION = `
       models: [{ id: "fixture", name: "Receipt fixture", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 32000, maxTokens: 1024 }],
       streamSimple(model, context, options) {
         const owner = options?.headers && receipts.get(options.headers);
-        return globalThis[Symbol.for("btw-test-receipt-stream")](model, context, owner === binding && binding.active);
+        return globalThis[Symbol.for("side-test-receipt-stream")](model, context, owner === binding && binding.active);
       },
     });
   }
 `;
 
 async function fixture(withExtension = false, withToolHistory = false, receiptProvider?: "configured" | "unconfigured") {
-  const root = await mkdtemp(join(tmpdir(), "pi-btw-sdk-test-"));
+  const root = await mkdtemp(join(tmpdir(), "pi-sidechat-sdk-test-"));
   roots.push(root);
   const cwd = join(root, "project");
   const agentDir = join(root, "agent");
@@ -74,23 +74,23 @@ async function fixture(withExtension = false, withToolHistory = false, receiptPr
         pi.registerTool({name:'lookup_fact',label:'Lookup',description:'Look up a fact',parameters:{type:'object',properties:{}},execute:async()=>({content:[{type:'text',text:'fixture fact'}],details:{}})});
       }
     `);
-    await writeFile(join(agentDir, "btw.json"), JSON.stringify({ extensions: [extension] }));
+    await writeFile(join(agentDir, "side.json"), JSON.stringify({ extensions: [extension] }));
   }
 
   const requests: Array<{ prompt: string; messages: Context["messages"]; tools: string[] }> = [];
   const receiptRequests: Array<{ owned: boolean; tools: string[]; providerToolDescriptions: string[] }> = [];
   const parentExtensionPaths: string[] = [];
   if (receiptProvider) {
-    // Separate copies, like the parent's install and BTW's own install of one package.
+    // Separate copies, like the parent's install and Side's own install of one package.
     const parentCopy = join(root, "parent-receipt-provider.ts");
-    const btwCopy = join(root, "btw-receipt-provider.ts");
+    const sideCopy = join(root, "side-receipt-provider.ts");
     await writeFile(parentCopy, RECEIPT_PROVIDER_EXTENSION);
-    await writeFile(btwCopy, RECEIPT_PROVIDER_EXTENSION);
+    await writeFile(sideCopy, RECEIPT_PROVIDER_EXTENSION);
     parentExtensionPaths.push(parentCopy);
     if (receiptProvider === "configured") {
-      await writeFile(join(agentDir, "btw.json"), JSON.stringify({ providerExtensions: [btwCopy] }));
+      await writeFile(join(agentDir, "side.json"), JSON.stringify({ providerExtensions: [sideCopy] }));
     }
-    vi.stubGlobal(Symbol.for("btw-test-receipt-stream") as unknown as string, (model: { api: string; provider: string; id: string }, context: Context, owned: boolean) => {
+    vi.stubGlobal(Symbol.for("side-test-receipt-stream") as unknown as string, (model: { api: string; provider: string; id: string }, context: Context, owned: boolean) => {
       const compat = piAI as typeof piAI & { getCurrentTools?: (messages: Context["messages"]) => Tool[] };
       const tools = compat.getCurrentTools?.(context.messages) ?? (context as Context).tools ?? [];
       receiptRequests.push({
@@ -115,9 +115,9 @@ async function fixture(withExtension = false, withToolHistory = false, receiptPr
   const modelRuntime = await ModelRuntime.create({
     authPath: join(agentDir, "auth.json"), modelsPath: join(agentDir, "models.json"), allowModelNetwork: false,
   });
-  modelRuntime.registerProvider("btw-test", {
+  modelRuntime.registerProvider("side-test", {
     baseUrl: "http://unused.invalid",
-    api: "btw-test-api",
+    api: "side-test-api",
     apiKey: "fixture-key",
     models: [{ id: "fixture", name: "Fixture", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 32000, maxTokens: 1024 }],
     streamSimple(model, context) {
@@ -162,7 +162,7 @@ async function fixture(withExtension = false, withToolHistory = false, receiptPr
   const loader = new DefaultResourceLoader({
     cwd, agentDir, settingsManager, noExtensions: true, noSkills: true, noThemes: true,
     noPromptTemplates: true, noContextFiles: true, additionalExtensionPaths: parentExtensionPaths,
-    extensionFactories: [btwExtension, (pi) => pi.registerTool({
+    extensionFactories: [sideExtension, (pi) => pi.registerTool({
       name: "unavailable_parent_tool", label: "Parent tool", description: "Parent-only fixture",
       parameters: { type: "object", properties: {} },
       execute: async () => ({ content: [{ type: "text", text: "parent-only fact" }], details: {} }),
@@ -177,7 +177,7 @@ async function fixture(withExtension = false, withToolHistory = false, receiptPr
   await loader.reload();
   const { session } = await createAgentSession({
     cwd, agentDir, modelRuntime, sessionManager, settingsManager, resourceLoader: loader,
-    model: modelRuntime.getModel("btw-test", "fixture")!, thinkingLevel: "off",
+    model: modelRuntime.getModel("side-test", "fixture")!, thinkingLevel: "off",
   });
   sessions.push(session);
   const errors: unknown[] = [];
@@ -215,9 +215,9 @@ async function fixture(withExtension = false, withToolHistory = false, receiptPr
     await registered!.handler(args, session.extensionRunner.createCommandContext());
     expect(errors).toEqual([]);
   };
-  const btwAnswers = () => sessionManager.getEntries().flatMap((entry) =>
-    entry.type === "custom" && entry.customType === "btw-thread-entry" ? [(entry.data as { answer: string }).answer] : []);
-  return { session, sessionManager, requests, receiptRequests, btwAnswers, command, marker, parentAnswers, parentPrompt };
+  const sideAnswers = () => sessionManager.getEntries().flatMap((entry) =>
+    entry.type === "custom" && entry.customType === "side-thread-entry" ? [(entry.data as { answer: string }).answer] : []);
+  return { session, sessionManager, requests, receiptRequests, sideAnswers, command, marker, parentAnswers, parentPrompt };
 }
 
 function deepFreeze<T>(value: T, seen = new Set<object>()): T {
@@ -229,11 +229,11 @@ function deepFreeze<T>(value: T, seen = new Set<object>()): T {
   return value;
 }
 
-describe("BTW commands with the real Pi SDK", () => {
+describe("Side commands with the real Pi SDK", () => {
   it.each([
-    { command: "btw", inheritsContext: true, tools: ["read", "bash", "edit", "write"] },
-    { command: "btw:tangent", inheritsContext: false, tools: ["read", "bash", "edit", "write"] },
-    { command: "btw:ask", inheritsContext: true, tools: ["read", "grep", "find", "ls"] },
+    { command: "side", inheritsContext: true, tools: ["read", "bash", "edit", "write"] },
+    { command: "side:tangent", inheritsContext: false, tools: ["read", "bash", "edit", "write"] },
+    { command: "side:ask", inheritsContext: true, tools: ["read", "grep", "find", "ls"] },
   ])("$command sends the correct context, capabilities, and tool surface", async (mode) => {
     const { command, requests, sessionManager, parentAnswers, parentPrompt } = await fixture();
     await command(mode.command, "child question sentinel");
@@ -241,20 +241,20 @@ describe("BTW commands with the real Pi SDK", () => {
     const request = requests[0];
     expect(request.tools.sort()).toEqual([...mode.tools].sort());
     expect(request.prompt).toContain("Project instruction sentinel");
-    expect(request.prompt).toContain("<btw_capabilities>");
-    expect(request.prompt).toContain(`Available tools in this BTW session: ${mode.tools.join(", ")}.`);
+    expect(request.prompt).toContain("<side_capabilities>");
+    expect(request.prompt).toContain(`Available tools in this Side session: ${mode.tools.join(", ")}.`);
     // The child embeds the prompt the parent model saw, per-turn sections included.
     expect(request.prompt).toContain(parentPrompt);
     expect(JSON.stringify(request.messages).includes("parent context sentinel")).toBe(mode.inheritsContext);
     expect(JSON.stringify(request.messages)).toContain("child question sentinel");
-    expect(sessionManager.getEntries().some((entry) => entry.type === "custom" && entry.customType === "btw-thread-entry")).toBe(true);
+    expect(sessionManager.getEntries().some((entry) => entry.type === "custom" && entry.customType === "side-thread-entry")).toBe(true);
     // A child response must never become an assistant response in the parent.
     expect(sessionManager.buildSessionContext().messages.filter((message) => message.role === "assistant")).toEqual(parentAnswers);
   });
 
   it.skipIf(!("createInitialSystemMessage" in piAI)).each([
-    { command: "btw", tools: ["read", "bash", "edit", "write"] },
-    { command: "btw:ask", tools: ["read", "grep", "find", "ls"] },
+    { command: "side", tools: ["read", "bash", "edit", "write"] },
+    { command: "side:ask", tools: ["read", "grep", "find", "ls"] },
   ])("$command does not replay parent tool declarations in Anthropic requests", async (mode) => {
     const { command, requests, sessionManager } = await fixture(false, true);
     const parentBefore = structuredClone(sessionManager.buildSessionContext().messages);
@@ -301,67 +301,67 @@ describe("BTW commands with the real Pi SDK", () => {
   it("keeps follow-ups in the child and summarizes with no tools", async () => {
     const { command, requests } = await fixture();
     await command("side", "first child question");
-    await command("btw", "follow-up question");
+    await command("side", "follow-up question");
     expect(requests).toHaveLength(2);
     expect(JSON.stringify(requests[1].messages)).toContain("first child question");
     expect(requests[1].messages.some((message) => message.role === "assistant")).toBe(true);
-    await command("btw:summarize", "");
+    await command("side:summarize", "");
     expect(requests).toHaveLength(3);
     expect(requests[2].tools).toEqual([]);
-    expect(requests[2].prompt).toContain("No tools are available in this BTW session.");
+    expect(requests[2].prompt).toContain("No tools are available in this Side session.");
     expect(JSON.stringify(requests[2].messages)).toContain("follow-up question");
   });
 
   it("executes an opted-in tool and excludes it from read-only and summary sessions", async () => {
     const { command, requests, marker } = await fixture(true);
-    await command("btw", "use lookup");
+    await command("side", "use lookup");
     expect(requests).toHaveLength(2);
     expect(requests[0].tools).toContain("lookup_fact");
-    expect(requests[0].prompt).toMatch(/Available tools in this BTW session: [^\n]*\blookup_fact\b/);
+    expect(requests[0].prompt).toMatch(/Available tools in this Side session: [^\n]*\blookup_fact\b/);
     expect(requests[1].messages.some((message) => message.role === "toolResult" && JSON.stringify(message.content).includes("fixture fact"))).toBe(true);
     expect(await readFile(marker, "utf8")).toBe("start\n");
-    await command("btw:ask", "read-only question");
+    await command("side:ask", "read-only question");
     expect(requests.at(-1)!.tools.sort()).toEqual(["find", "grep", "ls", "read"]);
     expect(await readFile(marker, "utf8")).toBe("start\nstop\n");
-    await command("btw:summarize", "");
+    await command("side:summarize", "");
     expect(requests.at(-1)!.tools).toEqual([]);
     expect(await readFile(marker, "utf8")).toBe("start\nstop\n");
   });
 
-  // package.json declares `pi.messages: "read-only"`, so hosts that honor it (Pi-Bolt) hand BTW
+  // package.json declares `pi.messages: "read-only"`, so hosts that honor it (Pi-Bolt) hand Side
   // the conversation's own message objects. Child sessions are seeded with those objects, so
-  // freezing them makes any in-place change by BTW or its child sessions throw.
+  // freezing them makes any in-place change by Side or its child sessions throw.
   it("never changes the main session's messages or entries", async () => {
-    const { session, sessionManager, command, requests, btwAnswers } = await fixture(true);
-    // Child sessions read the agent dir's settings; keep almost nothing so /btw:compact summarizes.
+    const { session, sessionManager, command, requests, sideAnswers } = await fixture(true);
+    // Child sessions read the agent dir's settings; keep almost nothing so /side:compact summarizes.
     await writeFile(join(process.env.PI_CODING_AGENT_DIR!, "settings.json"), JSON.stringify({ compaction: { keepRecentTokens: 1 } }));
-    // A saved note puts a btw-note custom message in the parent for the context handler.
-    await command("btw", "--save saved question");
+    // A saved note puts a side-note custom message in the parent for the context handler.
+    await command("side", "--save saved question");
     const before = structuredClone(sessionManager.getEntries());
     deepFreeze(sessionManager.getEntries());
     // The seed falls back silently when reading the parent context throws, so a write to a frozen
     // message would surface only as a child request without the parent context.
     const expectParentContext = () => expect(JSON.stringify(requests.at(-1)!.messages)).toContain("parent context sentinel");
 
-    await command("btw:new", "seeded question");
+    await command("side:new", "seeded question");
     expectParentContext();
-    await command("btw", "use lookup");
+    await command("side", "use lookup");
     const beforeCompact = requests.length;
-    await command("btw:compact", "");
+    await command("side:compact", "");
     expect(requests.length).toBeGreaterThan(beforeCompact);
-    await command("btw:ask", "read-only question");
+    await command("side:ask", "read-only question");
     expectParentContext();
-    await command("btw:tangent", "tangent question");
-    await command("btw:new", "inject question");
-    await command("btw:inject", "");
+    await command("side:tangent", "tangent question");
+    await command("side:new", "inject question");
+    await command("side:inject", "");
     await session.waitForIdle();
-    await command("btw:new", "summarize question");
-    await command("btw:summarize", "");
+    await command("side:new", "summarize question");
+    await command("side:summarize", "");
     await session.waitForIdle();
     await session.prompt("parent follow-up sentinel");
 
     expect(sessionManager.getEntries().slice(0, before.length)).toEqual(before);
-    expect(btwAnswers()).toHaveLength(7);
+    expect(sideAnswers()).toHaveLength(7);
     expect(JSON.stringify(requests.at(-1)!.messages)).toContain("parent follow-up sentinel");
   });
 
@@ -377,36 +377,36 @@ describe("BTW commands with the real Pi SDK", () => {
         });
       }
     `);
-    await writeFile(join(agentDir, "btw.json"), JSON.stringify({ extensions: [mutator] }));
+    await writeFile(join(agentDir, "side.json"), JSON.stringify({ extensions: [mutator] }));
     await writeFile(join(agentDir, "settings.json"), JSON.stringify({ compaction: { keepRecentTokens: 1 } }));
     const before = structuredClone(sessionManager.getEntries());
 
-    await command("btw", "child question sentinel");
-    await command("btw:compact", "");
+    await command("side", "child question sentinel");
+    await command("side:compact", "");
 
     expect(sessionManager.getEntries().slice(0, before.length)).toEqual(before);
   });
 
   it("cannot use a session-bound provider without its provider extension", async () => {
-    const { command, receiptRequests, btwAnswers } = await fixture(false, false, "unconfigured");
-    await command("btw", "child question sentinel");
+    const { command, receiptRequests, sideAnswers } = await fixture(false, false, "unconfigured");
+    await command("side", "child question sentinel");
     expect(receiptRequests).toEqual([expect.objectContaining({ owned: false })]);
-    expect(btwAnswers()).toEqual([]);
+    expect(sideAnswers()).toEqual([]);
   });
 
   it("serves a session-bound provider through providerExtensions without its tools", async () => {
-    const { command, receiptRequests, btwAnswers, requests } = await fixture(false, false, "configured");
-    await command("btw", "child question sentinel");
-    await command("btw:ask", "read-only question");
+    const { command, receiptRequests, sideAnswers, requests } = await fixture(false, false, "configured");
+    await command("side", "child question sentinel");
+    await command("side:ask", "read-only question");
     expect(receiptRequests.map(({ owned }) => owned)).toEqual([true, true]);
     // The provider's tools never join the child's surface, even after it activates them.
     expect(receiptRequests[0].tools.sort()).toEqual(["bash", "edit", "read", "write"]);
     expect(receiptRequests[1].tools.sort()).toEqual(["find", "grep", "ls", "read"]);
     // `read` is still Pi's built-in, not the provider's same-named replacement.
     expect(receiptRequests.flatMap((request) => request.providerToolDescriptions)).toEqual([]);
-    expect(btwAnswers()).toEqual(["receipt answer", "receipt answer"]);
+    expect(sideAnswers()).toEqual(["receipt answer", "receipt answer"]);
 
-    await command("btw:summarize", "");
+    await command("side:summarize", "");
     expect(receiptRequests.at(-1)).toEqual(expect.objectContaining({ owned: true, tools: [] }));
     expect(requests).toEqual([]);
   });

@@ -8,7 +8,7 @@
 import { initTheme, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager, TUI_KEYBINDINGS, type KeyId, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, vi } from "vitest";
-import { BtwOverlayComponent } from "../../extensions/btw";
+import { SideOverlayComponent } from "../../extensions/side";
 
 initTheme("dark", false);
 
@@ -35,7 +35,7 @@ export type OverlayOptions = {
   /** Paint theme; a test that asserts on a colour marks it up here. */
   theme?: ExtensionContext["ui"]["theme"];
   entries?: any[];
-  /** Replaces the transcript source; used to model /btw:new swapping the array. */
+  /** Replaces the transcript source; used to model /side:new swapping the array. */
   readEntries?: () => any[];
   /** Replaces the fold-aware manager, e.g. with pi-tui's plain table to model unknown actions. */
   keybindings?: KeybindingsManager;
@@ -62,11 +62,11 @@ export function foldKeybindings(options: Pick<OverlayOptions, "thinkingKeys" | "
   });
 }
 
-export function makeOverlay(options: OverlayOptions = {}): BtwOverlayComponent {
+export function makeOverlay(options: OverlayOptions = {}): SideOverlayComponent {
   const transcriptEntries = options.entries ?? [];
   const hideThinkingBlock = options.hideThinkingBlockSource ?? (() => options.hideThinkingBlock ?? true);
 
-  return new BtwOverlayComponent(
+  return new SideOverlayComponent(
     options.tui ??
       ({
         mode: "fullscreen",
@@ -121,13 +121,13 @@ export function clickAt(y: number, clickCount?: number): TuiMouseEvent {
  * The transcript viewport of a rendered frame, i.e. the rows the scroll offset
  * selects. Frame chrome is 4 rows above the viewport and 5 below it.
  */
-export function transcriptRows(overlay: BtwOverlayComponent, width = 80): string[] {
+export function transcriptRows(overlay: SideOverlayComponent, width = 80): string[] {
   const frame = overlay.render(width);
   return frame.slice(4, frame.length - 5);
 }
 
 /** The same viewport joined into one string, for the substring assertions. */
-export function transcriptText(overlay: BtwOverlayComponent, width = 80): string {
+export function transcriptText(overlay: SideOverlayComponent, width = 80): string {
   return transcriptRows(overlay, width)
     .map((line) => line.replace(/^│/, "").replace(/│$/, ""))
     .join("\n");

@@ -5,18 +5,19 @@ import { join } from "node:path";
 import { DEFAULT_MAX_BYTES } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext, RegisteredCommand } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import btwExtension, {
+import sideExtension, {
+  SIDE_COMMANDS,
   explainProviderOwnershipError,
   formatToolPreview,
-  getBtwDialogRows,
-} from "../extensions/btw";
+  getSideDialogRows,
+} from "../extensions/side";
 import { pinTerminalRows, setTerminalRows } from "./helpers/overlay-harness";
 
 // Bindings resolve when the extension loads, so drop any developer-shell override first.
 vi.hoisted(() => {
-  delete process.env.PI_BTW_FOCUS_KEYS;
-  delete process.env.PI_BTW_WIDTH_KEYS;
-  delete process.env.PI_BTW_HEIGHT_KEYS;
+  delete process.env.PI_SIDE_FOCUS_KEYS;
+  delete process.env.PI_SIDE_WIDTH_KEYS;
+  delete process.env.PI_SIDE_HEIGHT_KEYS;
 });
 
 const {
@@ -28,11 +29,11 @@ const {
   modelRuntimeCreateMock,
   modelRuntimeRecords,
   subSessionRecords,
-  readBtwExtensionSourcesMock,
-  readBtwProviderExtensionSourcesMock,
-  readBtwWorkspaceModeMock,
-  loadBtwExtensionResourcesMock,
-  createBtwSshWorkspaceMock,
+  readSideExtensionSourcesMock,
+  readSideProviderExtensionSourcesMock,
+  readSideWorkspaceModeMock,
+  loadSideExtensionResourcesMock,
+  createSideSshWorkspaceMock,
 } = vi.hoisted(() => ({
   copyToClipboardMock: vi.fn(),
   promptStreamMock: vi.fn(),
@@ -65,21 +66,21 @@ const {
     getListenerCount: () => number;
     getIsStreaming: () => boolean;
   }>,
-  readBtwExtensionSourcesMock: vi.fn(),
-  readBtwProviderExtensionSourcesMock: vi.fn(),
-  readBtwWorkspaceModeMock: vi.fn(),
-  loadBtwExtensionResourcesMock: vi.fn(),
-  createBtwSshWorkspaceMock: vi.fn(),
+  readSideExtensionSourcesMock: vi.fn(),
+  readSideProviderExtensionSourcesMock: vi.fn(),
+  readSideWorkspaceModeMock: vi.fn(),
+  loadSideExtensionResourcesMock: vi.fn(),
+  createSideSshWorkspaceMock: vi.fn(),
 }));
 
-vi.mock("../extensions/btw-extension-tools", () => ({
-  readBtwExtensionSources: readBtwExtensionSourcesMock,
-  readBtwProviderExtensionSources: readBtwProviderExtensionSourcesMock,
-  readBtwWorkspaceMode: readBtwWorkspaceModeMock,
-  loadBtwExtensionResources: loadBtwExtensionResourcesMock,
+vi.mock("../extensions/side-extension-tools", () => ({
+  readSideExtensionSources: readSideExtensionSourcesMock,
+  readSideProviderExtensionSources: readSideProviderExtensionSourcesMock,
+  readSideWorkspaceMode: readSideWorkspaceModeMock,
+  loadSideExtensionResources: loadSideExtensionResourcesMock,
 }));
 
-vi.mock("../extensions/btw-ssh-workspace", () => ({ createBtwSshWorkspace: createBtwSshWorkspaceMock }));
+vi.mock("../extensions/side-ssh-workspace", () => ({ createSideSshWorkspace: createSideSshWorkspaceMock }));
 
 const markdownTheme = {
   heading: (text: string) => `<heading>${text}</heading>`,
@@ -299,7 +300,7 @@ function createBlockingSuccessStream(answer: string) {
       yield {
         type: "tool_execution_end" as const,
         toolName: "read",
-        result: { content: [{ type: "text", text: '{"name":"pi-btw"}' }] },
+        result: { content: [{ type: "text", text: '{"name":"pi-sidechat"}' }] },
       };
       yield { type: "text_delta" as const, delta: answer };
       yield {
@@ -328,7 +329,7 @@ function createStreamingFailureStream() {
       yield {
         type: "tool_execution_end" as const,
         toolName: "read",
-        result: { content: [{ type: "text", text: '{"name":"pi-btw"}' }] },
+        result: { content: [{ type: "text", text: '{"name":"pi-sidechat"}' }] },
       };
       yield {
         type: "error" as const,
@@ -571,13 +572,13 @@ async function flushAsyncWork() {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-// TUI commands return before the BTW turn finishes (#62); let the mocked turn settle.
-async function settleBtwTurn() {
+// TUI commands return before the Side turn finishes (#62); let the mocked turn settle.
+async function settleSideTurn() {
   for (let i = 0; i < 5; i++) await flushAsyncWork();
 }
 
 // The dialog sizes itself from the terminal, so the suite pins one; setTerminalRows() overrides it.
-const BTW_TEST_TERMINAL_ROWS = 40;
+const SIDE_TEST_TERMINAL_ROWS = 40;
 
 function getCustomEntries(entries: SessionEntry[], customType: string): CustomEntry[] {
   return entries.filter((entry): entry is CustomEntry => entry.type === "custom" && entry.customType === customType);
@@ -635,7 +636,7 @@ function createHarness(
     contextMode?: "tui" | "rpc" | "json" | "print";
     /**
      * Extension instance to install instead of the shared default-bound import. Shortcut bindings
-     * resolve once per module instance, so configured PI_BTW_*_KEYS lists need their own import.
+     * resolve once per module instance, so configured PI_SIDE_*_KEYS lists need their own import.
      */
     extension?: (api: ExtensionAPI) => void;
   } = {},
@@ -693,7 +694,7 @@ function createHarness(
   let authResolver: ((model: { provider: string; id: string; api: string }) => TestAuthResult | Promise<TestAuthResult>) | null = null;
   let configuredAuthResolver: ((model: { provider: string; id: string; api: string }) => boolean) | null = null;
   let credentialResolver: ((model: { provider: string; id: string; api: string }) => string | undefined) | null = null;
-  // Models that ctx.modelRegistry.find(provider, id) should return for /btw:model resolution.
+  // Models that ctx.modelRegistry.find(provider, id) should return for /side:model resolution.
   // Tests that exercise overrides should call harness.registerModel(...) so the resolved
   // Model.api preserves the value the test cares about (otherwise we synthesize a default).
   const registeredModels = new Map<string, { provider: string; id: string; api: string }>();
@@ -704,7 +705,7 @@ function createHarness(
     registeredNativeProviders,
     getCredentialSource: () => credentialSource,
   };
-  // Pre-register the common BTW override fixture used by most tests.
+  // Pre-register the common Side override fixture used by most tests.
   registeredModels.set("fast-provider/fast-model", { provider: "fast-provider", id: "fast-model", api: "custom-api" });
   const mainSessionInputs: string[] = [];
 
@@ -790,7 +791,7 @@ function createHarness(
     registerProvider: vi.fn() as any,
   } as unknown as ExtensionAPI;
 
-  (options.extension ?? btwExtension)(api);
+  (options.extension ?? sideExtension)(api);
 
   const baseCtx = {
     cwd: "/test/project",
@@ -878,7 +879,7 @@ function createHarness(
     const cmd = commands.get(name);
     if (!cmd) throw new Error(`Missing command: ${name}`);
     await cmd.handler(args, baseCtx as unknown as ExtensionCommandContext);
-    await settleBtwTurn();
+    await settleSideTurn();
   }
 
   async function shortcut(name: string) {
@@ -894,7 +895,7 @@ function createHarness(
   }
 
   function latestWidgetFactory() {
-    const widget = [...widgets].reverse().find((entry) => entry.key === "btw" && typeof entry.content === "function");
+    const widget = [...widgets].reverse().find((entry) => entry.key === "side" && typeof entry.content === "function");
     if (!widget) throw new Error("Widget not rendered");
     return widget.content as (tui: unknown, theme: typeof theme) => any;
   }
@@ -998,8 +999,8 @@ describe("formatToolPreview", () => {
 });
 
 // Shared by every describe that drives a harness; kept as a function so suites outside the
-// "btw runtime behavior" block can reset the same mocks instead of duplicating the list.
-function resetBtwRuntimeMocks() {
+// "side runtime behavior" block can reset the same mocks instead of duplicating the list.
+function resetSideRuntimeMocks() {
   copyToClipboardMock.mockReset().mockResolvedValue(undefined);
   promptStreamMock.mockReset();
   createAgentSessionMock.mockReset();
@@ -1008,11 +1009,11 @@ function resetBtwRuntimeMocks() {
   modelRuntimeExport.create = modelRuntimeCreateMock;
   modelRuntimeRecords.length = 0;
   subSessionRecords.length = 0;
-  readBtwExtensionSourcesMock.mockReset().mockResolvedValue([]);
-  readBtwProviderExtensionSourcesMock.mockReset().mockResolvedValue([]);
-  readBtwWorkspaceModeMock.mockReset().mockResolvedValue("local");
-  loadBtwExtensionResourcesMock.mockReset();
-  createBtwSshWorkspaceMock.mockReset();
+  readSideExtensionSourcesMock.mockReset().mockResolvedValue([]);
+  readSideProviderExtensionSourcesMock.mockReset().mockResolvedValue([]);
+  readSideWorkspaceModeMock.mockReset().mockResolvedValue("local");
+  loadSideExtensionResourcesMock.mockReset();
+  createSideSshWorkspaceMock.mockReset();
 
   createAgentSessionMock.mockImplementation(async (options: any) => createMockAgentSession(options));
   modelRuntimeCreateMock.mockImplementation(async () => {
@@ -1030,18 +1031,18 @@ function resetBtwRuntimeMocks() {
   });
 }
 
-describe("btw runtime behavior", () => {
-  pinTerminalRows(BTW_TEST_TERMINAL_ROWS);
+describe("side runtime behavior", () => {
+  pinTerminalRows(SIDE_TEST_TERMINAL_ROWS);
 
   beforeEach(() => {
-    resetBtwRuntimeMocks();
+    resetSideRuntimeMocks();
   });
 
-  it("creates a BTW sub-session with an in-memory session manager, coding tools, and BTW system prompt", async () => {
+  it("creates a Side sub-session with an in-memory session manager, coding tools, and Side system prompt", async () => {
     const harness = createHarness();
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     expect(createAgentSessionMock).toHaveBeenCalledTimes(1);
     expect(sessionManagerInMemoryMock).toHaveBeenCalledTimes(1);
@@ -1065,9 +1066,9 @@ describe("btw runtime behavior", () => {
   });
 
   // Pi's interactive loop awaits command handlers, so a handler that waits for the
-  // BTW answer holds every main-editor submit until the answer finishes (#62).
+  // Side answer holds every main-editor submit until the answer finishes (#62).
   for (const [contextMode, returnsBeforeAnswer] of [["tui", true], ["rpc", false]] as const) {
-    it(`${returnsBeforeAnswer ? "returns" : "waits"} from /btw before the answer finishes in ${contextMode} mode`, async () => {
+    it(`${returnsBeforeAnswer ? "returns" : "waits"} from /side before the answer finishes in ${contextMode} mode`, async () => {
       const harness = createHarness([], { contextMode });
       const gate = Promise.withResolvers<void>();
       promptStreamMock.mockImplementation(async function* () {
@@ -1077,7 +1078,7 @@ describe("btw runtime behavior", () => {
 
       await harness.runSessionStart();
       let handlerDone = false;
-      const handler = harness.command("btw", "slow question").then(() => {
+      const handler = harness.command("side", "slow question").then(() => {
         handlerDone = true;
       });
       await vi.waitFor(() => expect(subSessionRecords[0]?.session.prompt).toHaveBeenCalled());
@@ -1086,16 +1087,17 @@ describe("btw runtime behavior", () => {
       expect(handlerDone).toBe(returnsBeforeAnswer);
       gate.resolve();
       await handler;
-      await vi.waitFor(() => expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1));
+      await vi.waitFor(() => expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1));
     });
   }
 
-  it("treats /side as an alias for /btw on the same contextual sub-session", async () => {
+  it("registers /side and subcommands on the same contextual sub-session", async () => {
     const harness = createHarness();
 
     await harness.runSessionStart();
+    expect([...harness.commands.keys()]).toEqual(SIDE_COMMANDS.map((c) => c.name));
     await harness.command("side", "first question");
-    await harness.command("btw", "follow-up question");
+    await harness.command("side", "follow-up question");
 
     expect(createAgentSessionMock).toHaveBeenCalledTimes(1);
     const options = createAgentSessionMock.mock.calls[0][0];
@@ -1104,13 +1106,13 @@ describe("btw runtime behavior", () => {
     const subSession = subSessionRecords[0]?.session;
     expect(subSession.prompt).toHaveBeenNthCalledWith(1, "first question", { source: "extension" });
     expect(subSession.prompt).toHaveBeenNthCalledWith(2, "follow-up question", { source: "extension" });
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(2);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(2);
   });
 
   it.each([
-    ["btw", "read, bash, edit, write"],
-    ["btw:tangent", "read, bash, edit, write"],
-    ["btw:ask", "read, grep, find, ls"],
+    ["side", "read, bash, edit, write"],
+    ["side:tangent", "read, bash, edit, write"],
+    ["side:ask", "read, grep, find, ls"],
   ])("%s appends an authoritative child capability list after inherited instructions", async (command, tools) => {
     const harness = createHarness();
     const inherited = "Keep the project's conventions. Available tools: bash, edit, web_search. Skills: use mcp.";
@@ -1121,8 +1123,8 @@ describe("btw runtime behavior", () => {
 
     const prompt = subSessionRecords[0].promptCalls[0].context.systemPrompt;
     expect(prompt).toContain(inherited);
-    const capabilities = prompt.slice(prompt.lastIndexOf("<btw_capabilities>"));
-    expect(capabilities).toContain(`Available tools in this BTW session: ${tools}.`);
+    const capabilities = prompt.slice(prompt.lastIndexOf("<side_capabilities>"));
+    expect(capabilities).toContain(`Available tools in this Side session: ${tools}.`);
     expect(capabilities).toContain("This capability list is authoritative");
     expect(capabilities).toContain("Tool and skill instructions inherited from the main session");
     expect(capabilities).toContain("historical context, not available capabilities");
@@ -1140,7 +1142,7 @@ describe("btw runtime behavior", () => {
     harness.baseCtx.getSystemPrompt = () => parentPrompt;
 
     await harness.runSessionStart();
-    await harness.command("btw", "side question");
+    await harness.command("side", "side question");
 
     expect(createAgentSessionMock.mock.calls[0][0].resourceLoader.getSystemPrompt()).toBe(parentPrompt);
   });
@@ -1158,7 +1160,7 @@ describe("btw runtime behavior", () => {
     // Pi drops per-turn extension sections once the run ends.
     parentPrompt = "Parent rules.";
     if (newSession) await harness.runSessionStart();
-    await harness.command("btw", "side question");
+    await harness.command("side", "side question");
 
     expect(createAgentSessionMock.mock.calls[0][0].resourceLoader.getSystemPrompt()).toBe(expected);
   });
@@ -1168,30 +1170,30 @@ describe("btw runtime behavior", () => {
     harness.baseCtx.getSystemPrompt = () => "Available tools: bash, web_search, mcp.";
 
     await harness.runSessionStart();
-    await harness.command("btw", "side question");
-    await harness.command("btw:summarize", "");
+    await harness.command("side", "side question");
+    await harness.command("side:summarize", "");
 
     const record = subSessionRecords[1];
     expect(record.options.tools).toEqual([]);
     const prompt = record.promptCalls[0].context.systemPrompt;
     expect(prompt).toContain("Summarize the side conversation concisely");
-    expect(prompt.slice(prompt.lastIndexOf("<btw_capabilities>"))).toContain(
-      "No tools are available in this BTW session.",
+    expect(prompt.slice(prompt.lastIndexOf("<side_capabilities>"))).toContain(
+      "No tools are available in this Side session.",
     );
   });
 
   function allowExtensionTools(names = ["web_search", "fetch_content"]) {
-    readBtwExtensionSourcesMock.mockResolvedValue(["npm:pi-web-access"]);
+    readSideExtensionSourcesMock.mockResolvedValue(["npm:pi-web-access"]);
     const extensionsResult = {
-      extensions: [{ path: "/btw/web.ts", tools: new Map(names.map((name) => [name, {}])) }],
+      extensions: [{ path: "/side/web.ts", tools: new Map(names.map((name) => [name, {}])) }],
       errors: [] as Array<{ path: string; error: string }>,
       runtime: {},
     };
-    loadBtwExtensionResourcesMock.mockResolvedValue({ getExtensions: () => extensionsResult });
+    loadSideExtensionResourcesMock.mockResolvedValue({ getExtensions: () => extensionsResult });
     return extensionsResult;
   }
 
-  it.each(["btw", "side", "btw:tangent"])("%s activates allowlisted extension tools with headless startup", async (command) => {
+  it.each(["side", "side", "side:tangent"])("%s activates allowlisted extension tools with headless startup", async (command) => {
     const harness = createHarness();
     allowExtensionTools();
     vi.mocked(harness.api.getAllTools).mockReturnValue([
@@ -1201,10 +1203,10 @@ describe("btw runtime behavior", () => {
     await harness.runSessionStart();
     await harness.command(command, "look this up");
 
-    expect(readBtwExtensionSourcesMock).toHaveBeenCalledWith(expect.objectContaining({
+    expect(readSideExtensionSourcesMock).toHaveBeenCalledWith(expect.objectContaining({
       cwd: "/test/project", projectTrusted: true,
     }));
-    expect(loadBtwExtensionResourcesMock).toHaveBeenCalledWith(expect.objectContaining({
+    expect(loadSideExtensionResourcesMock).toHaveBeenCalledWith(expect.objectContaining({
       sources: ["npm:pi-web-access"], parentExtensionPaths: ["/parent/web.ts"],
     }));
     const { session, options, promptCalls } = subSessionRecords[0];
@@ -1214,7 +1216,7 @@ describe("btw runtime behavior", () => {
     expect(session.bindExtensions).toHaveBeenCalledWith({ onError: expect.any(Function) });
     expect(session.bindExtensions.mock.invocationCallOrder[0]).toBeLessThan(session.prompt.mock.invocationCallOrder[0]);
     expect(promptCalls[0].context.systemPrompt).toContain(
-      "Available tools in this BTW session: read, bash, edit, write, web_search, fetch_content.",
+      "Available tools in this Side session: read, bash, edit, write, web_search, fetch_content.",
     );
   });
 
@@ -1230,35 +1232,35 @@ describe("btw runtime behavior", () => {
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
-    const capabilities = subSessionRecords[0].promptCalls[0].context.systemPrompt.split("<btw_capabilities>")[1];
+    await harness.command("side", "first question");
+    const capabilities = subSessionRecords[0].promptCalls[0].context.systemPrompt.split("<side_capabilities>")[1];
     expect(capabilities).toContain("load_web_tools");
     expect(capabilities).not.toContain("web_search");
   });
 
-  it("does not read extension config or load extensions for /btw:ask", async () => {
+  it("does not read extension config or load extensions for /side:ask", async () => {
     const harness = createHarness();
-    readBtwExtensionSourcesMock.mockRejectedValue(new Error("invalid config"));
+    readSideExtensionSourcesMock.mockRejectedValue(new Error("invalid config"));
 
     await harness.runSessionStart();
-    await harness.command("btw:ask", "safe question");
+    await harness.command("side:ask", "safe question");
 
-    expect(readBtwExtensionSourcesMock).not.toHaveBeenCalled();
-    expect(loadBtwExtensionResourcesMock).not.toHaveBeenCalled();
+    expect(readSideExtensionSourcesMock).not.toHaveBeenCalled();
+    expect(loadSideExtensionResourcesMock).not.toHaveBeenCalled();
     expect(subSessionRecords[0].session.getActiveToolNames()).toEqual(["read", "grep", "find", "ls"]);
     expect(subSessionRecords[0].session.bindExtensions).not.toHaveBeenCalled();
   });
 
-  it("keeps the summarizer tool-free when the BTW thread uses extensions", async () => {
+  it("keeps the summarizer tool-free when the Side thread uses extensions", async () => {
     const harness = createHarness();
     allowExtensionTools();
 
     await harness.runSessionStart();
-    await harness.command("btw", "search question");
-    await harness.command("btw:summarize", "");
+    await harness.command("side", "search question");
+    await harness.command("side:summarize", "");
 
     const summary = subSessionRecords[1];
-    expect(loadBtwExtensionResourcesMock).toHaveBeenCalledTimes(1);
+    expect(loadSideExtensionResourcesMock).toHaveBeenCalledTimes(1);
     expect(summary.options.tools).toEqual([]);
     expect(summary.options.resourceLoader.getExtensions().extensions).toEqual([]);
     expect(summary.session.bindExtensions).not.toHaveBeenCalled();
@@ -1269,24 +1271,24 @@ describe("btw runtime behavior", () => {
       label: "SSH test-host:/srv/project", identity, tools: [{ name: "read", description: "Remote read" }],
       assertCurrent: vi.fn(), dispose: vi.fn(async () => {}),
     };
-    readBtwWorkspaceModeMock.mockResolvedValue("ssh");
-    createBtwSshWorkspaceMock.mockResolvedValue(workspace);
+    readSideWorkspaceModeMock.mockResolvedValue("ssh");
+    createSideSshWorkspaceMock.mockResolvedValue(workspace);
     return workspace;
   }
 
   it("ask selects remote read-only tools without loading extensions and shows its workspace", async () => {
     const harness = createHarness();
     const workspace = remoteWorkspace();
-    readBtwExtensionSourcesMock.mockRejectedValue(new Error("must not load extensions"));
+    readSideExtensionSourcesMock.mockRejectedValue(new Error("must not load extensions"));
     await harness.runSessionStart();
-    await harness.command("btw:ask", "remote question");
-    expect(createBtwSshWorkspaceMock).toHaveBeenCalledWith(harness.api, expect.anything(), true);
+    await harness.command("side:ask", "remote question");
+    expect(createSideSshWorkspaceMock).toHaveBeenCalledWith(harness.api, expect.anything(), true);
     expect(subSessionRecords[0].options.customTools).toBe(workspace.tools);
     expect(subSessionRecords[0].options.tools).toEqual(["read", "grep", "find", "ls"]);
-    expect(readBtwExtensionSourcesMock).not.toHaveBeenCalled();
+    expect(readSideExtensionSourcesMock).not.toHaveBeenCalled();
     expect(modeText(harness.latestOverlayComponent())).toContain(workspace.label);
     expect(subSessionRecords[0].options.resourceLoader.getAppendSystemPrompt().join(" ")).toContain(workspace.label);
-    await harness.command("btw:clear");
+    await harness.command("side:clear");
     expect(workspace.dispose).toHaveBeenCalledTimes(1);
   });
 
@@ -1294,19 +1296,19 @@ describe("btw runtime behavior", () => {
     const harness = createHarness();
     const workspace = remoteWorkspace();
     await harness.runSessionStart();
-    await harness.command("btw", "first remote question");
-    workspace.assertCurrent.mockImplementation(() => { throw new Error("Parent SSH workspace changed. Run /btw:clear."); });
-    await harness.command("btw", "must not submit");
+    await harness.command("side", "first remote question");
+    workspace.assertCurrent.mockImplementation(() => { throw new Error("Parent SSH workspace changed. Run /side:clear."); });
+    await harness.command("side", "must not submit");
     expect(subSessionRecords[0].session.prompt).toHaveBeenCalledTimes(1);
-    expect(statusText(harness.latestOverlayComponent())).toContain("/btw:clear");
+    expect(statusText(harness.latestOverlayComponent())).toContain("/side:clear");
   });
 
   it("does not create a local child after remote connection failure", async () => {
     const harness = createHarness();
     remoteWorkspace();
-    createBtwSshWorkspaceMock.mockRejectedValue(new Error("SSH connection refused"));
+    createSideSshWorkspaceMock.mockRejectedValue(new Error("SSH connection refused"));
     await harness.runSessionStart();
-    await harness.command("btw", "remote question");
+    await harness.command("side", "remote question");
     expect(createAgentSessionMock).not.toHaveBeenCalled();
     expect(harness.notifications.at(-1)?.message).toContain("SSH connection refused");
   });
@@ -1315,13 +1317,13 @@ describe("btw runtime behavior", () => {
     const harness = createHarness();
     remoteWorkspace("ssh:first-host");
     await harness.runSessionStart();
-    await harness.command("btw", "remote question");
+    await harness.command("side", "remote question");
     const saved = harness.entries.filter((entry) => entry.type === "custom");
     const next = createHarness(saved);
     const other = remoteWorkspace("ssh:other-host");
     const before = subSessionRecords.length;
     await next.runSessionStart();
-    await next.command("btw", "must clear first");
+    await next.command("side", "must clear first");
     expect(subSessionRecords).toHaveLength(before);
     expect(other.dispose).toHaveBeenCalledTimes(1);
     expect(next.notifications.at(-1)?.message).toContain("saved thread");
@@ -1332,8 +1334,8 @@ describe("btw runtime behavior", () => {
     allowExtensionTools();
 
     await harness.runSessionStart();
-    await harness.command("btw", "search question");
-    await harness.command("btw:ask", "read-only question");
+    await harness.command("side", "search question");
+    await harness.command("side:ask", "read-only question");
     const session = subSessionRecords[0].session;
     expect(session.extensionRunner.emit).toHaveBeenCalledWith({ type: "session_shutdown", reason: "quit" });
     expect(session.abort.mock.invocationCallOrder[0]).toBeLessThan(session.extensionRunner.emit.mock.invocationCallOrder[0]);
@@ -1341,29 +1343,29 @@ describe("btw runtime behavior", () => {
     expect(subSessionRecords[1].options.tools).toEqual(["read", "grep", "find", "ls"]);
   });
 
-  it.each(["btw:clear", "btw:new", "btw:model", "btw:thinking", "session_tree", "session_shutdown"])("cleans up extensions on %s", async (action) => {
+  it.each(["side:clear", "side:new", "side:model", "side:thinking", "session_tree", "session_shutdown"])("cleans up extensions on %s", async (action) => {
     const harness = createHarness();
     allowExtensionTools();
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
     if (action.startsWith("session_")) await harness.runEvent(action);
-    else await harness.command(action, action === "btw:model" ? "fast-provider fast-model custom-api" : action === "btw:thinking" ? "low" : "");
+    else await harness.command(action, action === "side:model" ? "fast-provider fast-model custom-api" : action === "side:thinking" ? "low" : "");
     expect(subSessionRecords[0].session.extensionRunner.emit).toHaveBeenCalledTimes(1);
     expect(subSessionRecords[0].session.dispose).toHaveBeenCalledTimes(1);
   });
 
   it("reports loading/config errors without starting a partially configured child", async () => {
     const harness = createHarness();
-    readBtwExtensionSourcesMock.mockRejectedValue(new Error("Invalid BTW config /test/btw.json"));
+    readSideExtensionSourcesMock.mockRejectedValue(new Error("Invalid Side config /test/side.json"));
     await harness.runSessionStart();
-    await harness.command("btw", "question");
+    await harness.command("side", "question");
     expect(createAgentSessionMock).not.toHaveBeenCalled();
     expect(harness.notifications.at(-1)).toMatchObject({
-      type: "error", message: expect.stringContaining("Invalid BTW config /test/btw.json"),
+      type: "error", message: expect.stringContaining("Invalid Side config /test/side.json"),
     });
 
     allowExtensionTools();
-    await harness.command("btw", "retry");
+    await harness.command("side", "retry");
     expect(subSessionRecords[0].session.prompt).toHaveBeenCalledWith("retry", { source: "extension" });
   });
 
@@ -1381,27 +1383,27 @@ describe("btw runtime behavior", () => {
       });
     }
     await harness.runSessionStart();
-    await harness.command("btw", "question");
+    await harness.command("side", "question");
     const session = subSessionRecords[0].session;
     expect(session.prompt).not.toHaveBeenCalled();
     expect(session.extensionRunner.emit).toHaveBeenCalledWith({ type: "session_shutdown", reason: "quit" });
     expect(session.dispose).toHaveBeenCalledTimes(1);
-    expect(harness.notifications.at(-1)).toMatchObject({ type: "error", message: expect.stringContaining("Could not start BTW session") });
+    expect(harness.notifications.at(-1)).toMatchObject({ type: "error", message: expect.stringContaining("Could not start Side session") });
   });
 
-  it("disposes a child whose extension loading finishes after /btw:clear", async () => {
+  it("disposes a child whose extension loading finishes after /side:clear", async () => {
     const harness = createHarness();
     allowExtensionTools();
-    const loader = await loadBtwExtensionResourcesMock();
+    const loader = await loadSideExtensionResourcesMock();
     let finishLoad!: (loader: unknown) => void;
-    loadBtwExtensionResourcesMock.mockImplementation(() => new Promise((resolve) => { finishLoad = resolve; }));
+    loadSideExtensionResourcesMock.mockImplementation(() => new Promise((resolve) => { finishLoad = resolve; }));
     await harness.runSessionStart();
-    const pending = harness.command("btw", "question");
+    const pending = harness.command("side", "question");
     await flushAsyncWork();
-    await harness.command("btw:clear", "");
+    await harness.command("side:clear", "");
     finishLoad(loader);
     await pending;
-    await settleBtwTurn();
+    await settleSideTurn();
     const session = subSessionRecords[0].session;
     expect(session.prompt).not.toHaveBeenCalled();
     expect(session.extensionRunner.emit).toHaveBeenCalledTimes(1);
@@ -1411,36 +1413,36 @@ describe("btw runtime behavior", () => {
   it("reuses one child for overlapping composer opens during extension loading", async () => {
     const harness = createHarness();
     allowExtensionTools();
-    const loader = await loadBtwExtensionResourcesMock();
-    loadBtwExtensionResourcesMock.mockClear();
+    const loader = await loadSideExtensionResourcesMock();
+    loadSideExtensionResourcesMock.mockClear();
     let finishLoad!: (loader: unknown) => void;
-    loadBtwExtensionResourcesMock.mockImplementation(() => new Promise((resolve) => { finishLoad = resolve; }));
+    loadSideExtensionResourcesMock.mockImplementation(() => new Promise((resolve) => { finishLoad = resolve; }));
     await harness.runSessionStart();
-    const first = harness.command("btw", "");
-    const second = harness.command("btw", "");
+    const first = harness.command("side", "");
+    const second = harness.command("side", "");
     await flushAsyncWork();
-    expect(loadBtwExtensionResourcesMock).toHaveBeenCalledTimes(1);
+    expect(loadSideExtensionResourcesMock).toHaveBeenCalledTimes(1);
     finishLoad(loader);
     await Promise.all([first, second]);
     expect(createAgentSessionMock).toHaveBeenCalledTimes(1);
     expect(subSessionRecords[0].session.bindExtensions).toHaveBeenCalledTimes(1);
   });
 
-  it("accepts configured keyless auth for normal BTW prompts", async () => {
+  it("accepts configured keyless auth for normal Side prompts", async () => {
     const harness = createHarness();
     harness.setAuthResolver(() => ({ ok: true }));
     harness.setConfiguredAuthResolver(() => true);
 
     await harness.runSessionStart();
-    await harness.command("btw", "credential-chain question");
+    await harness.command("side", "credential-chain question");
 
     expect(createAgentSessionMock).toHaveBeenCalledTimes(1);
     expect(subSessionRecords[0]?.session.prompt).toHaveBeenCalledWith("credential-chain question", { source: "extension" });
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
     expect(harness.notifications.some((entry) => entry.message.includes("No credentials"))).toBe(false);
   });
 
-  it("accepts header-based auth for a BTW model override", async () => {
+  it("accepts header-based auth for a Side model override", async () => {
     const harness = createHarness();
     harness.setAuthResolver((requestedModel) =>
       requestedModel.provider === "fast-provider"
@@ -1449,8 +1451,8 @@ describe("btw runtime behavior", () => {
     );
 
     await harness.runSessionStart();
-    await harness.command("btw:model", "fast-provider fast-model custom-api");
-    await harness.command("btw", "subscription question");
+    await harness.command("side:model", "fast-provider fast-model custom-api");
+    await harness.command("side", "subscription question");
 
     expect(createAgentSessionMock.mock.calls[0][0].model).toEqual({
       provider: "fast-provider",
@@ -1466,9 +1468,9 @@ describe("btw runtime behavior", () => {
       .mockImplementationOnce(() => streamAnswer("Environment-auth summary"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
     harness.setAuthResolver(() => ({ ok: true, env: { AWS_PROFILE: "bedrock" } }));
-    await harness.command("btw:summarize", "handoff this");
+    await harness.command("side:summarize", "handoff this");
 
     expect(createAgentSessionMock).toHaveBeenCalledTimes(2);
     expect(harness.sentUserMessages[0]?.content).toBe(
@@ -1476,14 +1478,14 @@ describe("btw runtime behavior", () => {
     );
   });
 
-  it("copies a registered custom provider into BTW and summary child runtimes", async () => {
+  it("copies a registered custom provider into Side and summary child runtimes", async () => {
     const harness = createHarness();
     const providerConfig = { api: "commandcode-custom", streamSimple: vi.fn() };
     harness.registerProviderConfig("test-provider", providerConfig);
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
-    await harness.command("btw:summarize", "handoff this");
+    await harness.command("side", "first question");
+    await harness.command("side:summarize", "handoff this");
 
     expect(modelRuntimeCreateMock).toHaveBeenCalledTimes(2);
     expect(modelRuntimeCreateMock).toHaveBeenCalledWith({ allowModelNetwork: false });
@@ -1497,14 +1499,14 @@ describe("btw runtime behavior", () => {
     expect(createAgentSessionMock.mock.calls[1][0].modelRuntime).toBe(modelRuntimeRecords[1]);
   });
 
-  it("copies a temporary runtime API key into BTW and summary child runtimes", async () => {
+  it("copies a temporary runtime API key into Side and summary child runtimes", async () => {
     const harness = createHarness();
     harness.registerProviderConfig("test-provider", { api: "commandcode-custom", streamSimple: vi.fn() });
     harness.setCredentialSource("runtime");
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
-    await harness.command("btw:summarize", "handoff this");
+    await harness.command("side", "first question");
+    await harness.command("side:summarize", "handoff this");
 
     expect(modelRuntimeRecords).toHaveLength(2);
     for (const runtime of modelRuntimeRecords) {
@@ -1517,8 +1519,8 @@ describe("btw runtime behavior", () => {
     harness.setCredentialSource("runtime");
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
-    await harness.command("btw:summarize", "handoff this");
+    await harness.command("side", "first question");
+    await harness.command("side:summarize", "handoff this");
 
     expect(modelRuntimeRecords).toHaveLength(2);
     for (const runtime of modelRuntimeRecords) {
@@ -1527,25 +1529,25 @@ describe("btw runtime behavior", () => {
     }
   });
 
-  it("copies a custom BTW model override into both child runtimes without changing thinking behavior", async () => {
+  it("copies a custom Side model override into both child runtimes without changing thinking behavior", async () => {
     const harness = createHarness();
     const providerConfig = { api: "custom-api", streamSimple: vi.fn() };
     harness.registerModel("override-provider", "override-model", "custom-api");
     harness.registerProviderConfig("override-provider", providerConfig);
 
     await harness.runSessionStart();
-    await harness.command("btw:model", "override-provider override-model custom-api");
-    await harness.command("btw:thinking", "low");
-    await harness.command("btw", "first question");
-    await harness.command("btw:summarize", "handoff this");
+    await harness.command("side:model", "override-provider override-model custom-api");
+    await harness.command("side:thinking", "low");
+    await harness.command("side", "first question");
+    await harness.command("side:summarize", "handoff this");
 
     expect(modelRuntimeRecords).toHaveLength(2);
     for (const runtime of modelRuntimeRecords) {
       expect(runtime.registerProvider).toHaveBeenCalledWith("override-provider", providerConfig);
     }
 
-    const [btwOptions, summaryOptions] = createAgentSessionMock.mock.calls.map(([options]) => options);
-    expect(btwOptions).toMatchObject({
+    const [sideOptions, summaryOptions] = createAgentSessionMock.mock.calls.map(([options]) => options);
+    expect(sideOptions).toMatchObject({
       model: { provider: "override-provider", id: "override-model", api: "custom-api" },
       thinkingLevel: "low",
       modelRuntime: modelRuntimeRecords[0],
@@ -1557,13 +1559,13 @@ describe("btw runtime behavior", () => {
     });
   });
 
-  it("copies a registered native provider into the BTW child runtime", async () => {
+  it("copies a registered native provider into the Side child runtime", async () => {
     const harness = createHarness();
     const nativeProvider = { id: "test-provider" };
     harness.registerNativeProvider("test-provider", nativeProvider);
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     expect(modelRuntimeCreateMock).toHaveBeenCalledTimes(1);
     expect(modelRuntimeRecords[0].registerNativeProvider).toHaveBeenCalledWith(nativeProvider);
@@ -1571,21 +1573,21 @@ describe("btw runtime behavior", () => {
     expect(createAgentSessionMock.mock.calls[0][0].modelRuntime).toBe(modelRuntimeRecords[0]);
   });
 
-  it("uses BTW-specific model and thinking overrides for BTW prompts", async () => {
+  it("uses Side-specific model and thinking overrides for Side prompts", async () => {
     const harness = createHarness();
     harness.setMainThinkingLevel("high");
 
     await harness.runSessionStart();
-    await harness.command("btw:model", "fast-provider fast-model custom-api");
-    await harness.command("btw:thinking", "low");
-    await harness.command("btw", "first question");
+    await harness.command("side:model", "fast-provider fast-model custom-api");
+    await harness.command("side:thinking", "low");
+    await harness.command("side", "first question");
 
     expect(createAgentSessionMock).toHaveBeenCalledTimes(1);
     const options = createAgentSessionMock.mock.calls[0][0];
     expect(options.model).toEqual({ provider: "fast-provider", id: "fast-model", api: "custom-api" });
     expect(options.thinkingLevel).toBe("low");
 
-    const entry = getCustomEntries(harness.entries, "btw-thread-entry")[0];
+    const entry = getCustomEntries(harness.entries, "side-thread-entry")[0];
     expect(entry).toBeDefined();
     expect(entry.data).toMatchObject({
       provider: "fast-provider",
@@ -1595,15 +1597,15 @@ describe("btw runtime behavior", () => {
     });
   });
 
-  it("uses the BTW model override but keeps summarize thinking off", async () => {
+  it("uses the Side model override but keeps summarize thinking off", async () => {
     const harness = createHarness();
     harness.setMainThinkingLevel("high");
 
     await harness.runSessionStart();
-    await harness.command("btw:model", "fast-provider fast-model custom-api");
-    await harness.command("btw:thinking", "low");
-    await harness.command("btw", "first question");
-    await harness.command("btw:summarize", "handoff this");
+    await harness.command("side:model", "fast-provider fast-model custom-api");
+    await harness.command("side:thinking", "low");
+    await harness.command("side", "first question");
+    await harness.command("side:summarize", "handoff this");
 
     expect(createAgentSessionMock).toHaveBeenCalledTimes(2);
     const summaryOptions = createAgentSessionMock.mock.calls[1][0];
@@ -1612,16 +1614,16 @@ describe("btw runtime behavior", () => {
     expect(summaryOptions.tools).toEqual([]);
   });
 
-  it("clearing BTW overrides restores inheritance from the main thread", async () => {
+  it("clearing Side overrides restores inheritance from the main thread", async () => {
     const harness = createHarness();
     harness.setMainThinkingLevel("high");
 
     await harness.runSessionStart();
-    await harness.command("btw:model", "fast-provider fast-model custom-api");
-    await harness.command("btw:thinking", "low");
-    await harness.command("btw:model", "clear");
-    await harness.command("btw:thinking", "clear");
-    await harness.command("btw", "first question");
+    await harness.command("side:model", "fast-provider fast-model custom-api");
+    await harness.command("side:thinking", "low");
+    await harness.command("side:model", "clear");
+    await harness.command("side:thinking", "clear");
+    await harness.command("side", "first question");
 
     expect(createAgentSessionMock).toHaveBeenCalledTimes(1);
     const options = createAgentSessionMock.mock.calls[0][0];
@@ -1629,21 +1631,21 @@ describe("btw runtime behavior", () => {
     expect(options.thinkingLevel).toBe("high");
   });
 
-  it("restores BTW override state from session history", async () => {
+  it("restores Side override state from session history", async () => {
     const harness = createHarness([
       {
         type: "custom",
-        customType: "btw-model-override",
+        customType: "side-model-override",
         data: { action: "set", provider: "saved-provider", id: "saved-model", api: "saved-api", timestamp: 1 },
       },
       {
         type: "custom",
-        customType: "btw-thinking-override",
+        customType: "side-thinking-override",
         data: { action: "set", thinkingLevel: "low", timestamp: 2 },
       },
       {
         type: "custom",
-        customType: "btw-thread-entry",
+        customType: "side-thread-entry",
         data: {
           question: "saved question",
           thinking: "",
@@ -1661,7 +1663,7 @@ describe("btw runtime behavior", () => {
     harness.registerModel("saved-provider", "saved-model", "saved-api");
 
     await harness.runSessionStart();
-    await harness.command("btw", "follow-up");
+    await harness.command("side", "follow-up");
 
     const options = createAgentSessionMock.mock.calls[0][0];
     expect(options.model).toEqual({ provider: "saved-provider", id: "saved-model", api: "saved-api" });
@@ -1672,69 +1674,69 @@ describe("btw runtime behavior", () => {
     expect(seedTexts).toContain("saved answer");
   });
 
-  it("reports inherited and overridden BTW settings from the read-only commands", async () => {
+  it("reports inherited and overridden Side settings from the read-only commands", async () => {
     const harness = createHarness();
     harness.setMainThinkingLevel("high");
 
     await harness.runSessionStart();
-    await harness.command("btw:model", "");
-    expect(harness.notifications.at(-1)?.message).toContain("BTW model: test-provider/test-model (openai-responses) (inherits main thread).");
+    await harness.command("side:model", "");
+    expect(harness.notifications.at(-1)?.message).toContain("Side model: test-provider/test-model (openai-responses) (inherits main thread).");
 
-    await harness.command("btw:thinking", "");
+    await harness.command("side:thinking", "");
     expect(harness.notifications.at(-1)).toEqual({
-      message: "BTW thinking: high (inherits main thread).",
+      message: "Side thinking: high (inherits main thread).",
       type: "info",
     });
 
-    await harness.command("btw:model", "fast-provider fast-model custom-api");
-    await harness.command("btw:thinking", "low");
+    await harness.command("side:model", "fast-provider fast-model custom-api");
+    await harness.command("side:thinking", "low");
 
-    await harness.command("btw:model", "");
-    expect(harness.notifications.at(-1)?.message).toContain("BTW model: fast-provider/fast-model (custom-api) (override).");
+    await harness.command("side:model", "");
+    expect(harness.notifications.at(-1)?.message).toContain("Side model: fast-provider/fast-model (custom-api) (override).");
 
-    await harness.command("btw:thinking", "");
+    await harness.command("side:thinking", "");
     expect(harness.notifications.at(-1)).toEqual({
-      message: "BTW thinking: low (override).",
+      message: "Side thinking: low (override).",
       type: "info",
     });
   });
 
-  it("falls back to the main model when the BTW model override has no credentials", async () => {
+  it("falls back to the main model when the Side model override has no credentials", async () => {
     const harness = createHarness();
     harness.setCredentialResolver((requestedModel) =>
       requestedModel.provider === "fast-provider" ? undefined : "main-key",
     );
 
     await harness.runSessionStart();
-    await harness.command("btw:model", "fast-provider fast-model custom-api");
-    await harness.command("btw", "first question");
+    await harness.command("side:model", "fast-provider fast-model custom-api");
+    await harness.command("side", "first question");
 
     const options = createAgentSessionMock.mock.calls[0][0];
     expect(options.model).toBe(harness.baseCtx.model);
     expect(
       harness.notifications.some((entry) =>
         entry.message.includes(
-          "Configured BTW model fast-provider/fast-model (custom-api) has no credentials. Falling back to main model test-provider/test-model (openai-responses).",
+          "Configured Side model fast-provider/fast-model (custom-api) has no credentials. Falling back to main model test-provider/test-model (openai-responses).",
         ),
       ),
     ).toBe(true);
   });
 
-  it("disposing an active BTW session on override change preserves the hidden thread and applies the new settings next turn", async () => {
+  it("disposing an active Side session on override change preserves the hidden thread and applies the new settings next turn", async () => {
     const harness = createHarness();
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const firstSession = subSessionRecords[0].session;
-    await harness.command("btw:thinking", "low");
+    await harness.command("side:thinking", "low");
 
     expect(firstSession.abort).toHaveBeenCalledTimes(1);
     expect(firstSession.dispose).toHaveBeenCalledTimes(1);
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
 
-    await harness.command("btw:model", "fast-provider fast-model custom-api");
-    await harness.command("btw", "second question");
+    await harness.command("side:model", "fast-provider fast-model custom-api");
+    await harness.command("side", "second question");
 
     expect(createAgentSessionMock).toHaveBeenCalledTimes(2);
     const secondOptions = createAgentSessionMock.mock.calls[1][0];
@@ -1742,7 +1744,7 @@ describe("btw runtime behavior", () => {
     expect(secondOptions.thinkingLevel).toBe("low");
   });
 
-  it("contextual BTW strips parent tool declarations from seeded system messages", async () => {
+  it("contextual Side strips parent tool declarations from seeded system messages", async () => {
     const harness = createHarness([
       {
         type: "message",
@@ -1767,7 +1769,7 @@ describe("btw runtime behavior", () => {
     ]);
 
     await harness.runSessionStart();
-    await harness.command("btw", "contextual start");
+    await harness.command("side", "contextual start");
 
     const systemSeeds = subSessionRecords[0].seedMessages.filter((message) => message.role === "system");
     expect(systemSeeds.map((message) => message.content[0].text)).toEqual(["main system prompt", "main system update"]);
@@ -1777,13 +1779,13 @@ describe("btw runtime behavior", () => {
     }
   });
 
-  it("contextual BTW seeds the sub-session with main-session messages but excludes visible BTW notes", async () => {
+  it("contextual Side seeds the sub-session with main-session messages but excludes visible Side notes", async () => {
     const harness = createHarness([
       {
         type: "custom",
         role: "custom",
-        customType: "btw-note",
-        content: "saved btw note",
+        customType: "side-note",
+        content: "saved side note",
       } as SessionEntry,
       {
         type: "message",
@@ -1800,14 +1802,14 @@ describe("btw runtime behavior", () => {
     ]);
 
     await harness.runSessionStart();
-    await harness.command("btw", "contextual start");
+    await harness.command("side", "contextual start");
 
     const record = subSessionRecords[0];
     const seedTexts = record.seedMessages.map((message) => (message.content[0] as any)?.text ?? "");
     const promptTexts = record.promptCalls[0].context.messages.map((message) => (message.content[0] as any)?.text ?? "");
     expect(seedTexts).toContain("main session task");
     expect(seedTexts).toContain("main session answer");
-    expect(seedTexts).not.toContain("saved btw note");
+    expect(seedTexts).not.toContain("saved side note");
     expect(record.options.sessionManager.appendMessage).toHaveBeenCalledTimes(2);
     expect(promptTexts).toContain("main session task");
     expect(promptTexts).toContain("main session answer");
@@ -1824,13 +1826,13 @@ describe("btw runtime behavior", () => {
     ]);
 
     await harness.runSessionStart();
-    await harness.command("btw", "contextual start");
+    await harness.command("side", "contextual start");
     const contextualRecord = subSessionRecords[0];
     expect(contextualRecord.seedMessages.map((message) => (message.content[0] as any)?.text ?? "")).toContain(
       "main session task",
     );
 
-    await harness.command("btw:tangent", "tangent start");
+    await harness.command("side:tangent", "tangent start");
 
     const tangentRecord = subSessionRecords[1];
     expect(tangentRecord.session).not.toBe(contextualRecord.session);
@@ -1844,11 +1846,11 @@ describe("btw runtime behavior", () => {
     ).not.toContain("main session task");
   });
 
-  it("/btw:ask creates a read-only sub-session with only pi's read-only tools", async () => {
+  it("/side:ask creates a read-only sub-session with only pi's read-only tools", async () => {
     const harness = createHarness();
 
     await harness.runSessionStart();
-    await harness.command("btw:ask", "read-only question");
+    await harness.command("side:ask", "read-only question");
 
     expect(createAgentSessionMock).toHaveBeenCalledTimes(1);
     const options = createAgentSessionMock.mock.calls[0][0];
@@ -1863,14 +1865,14 @@ describe("btw runtime behavior", () => {
 
     const overlay = harness.latestOverlayComponent();
     expect(modeText(overlay)).toContain("read-only");
-    expect(getCustomEntries(harness.entries, "btw-thread-reset").at(-1)?.data).toMatchObject({ mode: "readonly" });
+    expect(getCustomEntries(harness.entries, "side-thread-reset").at(-1)?.data).toMatchObject({ mode: "readonly" });
   });
 
-  it("/btw:ask seeds the read-only sub-session with main-session context like /btw", async () => {
-    // Pre-seed a read-only reset so /btw:ask continues the thread instead of
-    // resetting; the trailing main-session message is what buildBtwSeedState copies.
+  it("/side:ask seeds the read-only sub-session with main-session context like /side", async () => {
+    // Pre-seed a read-only reset so /side:ask continues the thread instead of
+    // resetting; the trailing main-session message is what buildSideSeedState copies.
     const harness = createHarness([
-      { type: "custom", customType: "btw-thread-reset", data: { timestamp: 1, mode: "readonly" } } as SessionEntry,
+      { type: "custom", customType: "side-thread-reset", data: { timestamp: 1, mode: "readonly" } } as SessionEntry,
       {
         type: "message",
         role: "user",
@@ -1880,7 +1882,7 @@ describe("btw runtime behavior", () => {
     ]);
 
     await harness.runSessionStart();
-    await harness.command("btw:ask", "read-only question");
+    await harness.command("side:ask", "read-only question");
 
     const record = subSessionRecords[0];
     expect(record.options.tools).toEqual(["read", "grep", "find", "ls"]);
@@ -1890,14 +1892,14 @@ describe("btw runtime behavior", () => {
     );
   });
 
-  it("keeps the read-only tool surface for modal follow-ups in one /btw:ask thread", async () => {
+  it("keeps the read-only tool surface for modal follow-ups in one /side:ask thread", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
       .mockImplementationOnce(() => streamAnswer("Second answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw:ask", "first read-only question");
+    await harness.command("side:ask", "first read-only question");
 
     const overlay = harness.latestOverlayComponent();
     overlay.input.onSubmit?.("follow-up read-only question");
@@ -1908,7 +1910,7 @@ describe("btw runtime behavior", () => {
     expect(record.options.tools).toEqual(["read", "grep", "find", "ls"]);
     expect(record.session.getActiveToolNames()).toEqual(["read", "grep", "find", "ls"]);
     expect(record.session.prompt).toHaveBeenLastCalledWith("follow-up read-only question", { source: "extension" });
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(2);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(2);
   });
 
   it("disposes and recreates the sub-session when switching between contextual, read-only, and tangent modes", async () => {
@@ -1916,10 +1918,10 @@ describe("btw runtime behavior", () => {
     promptStreamMock.mockImplementation(() => streamAnswer("mode answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "contextual start");
-    await harness.command("btw:ask", "read-only start");
-    await harness.command("btw", "contextual again");
-    await harness.command("btw:tangent", "tangent start");
+    await harness.command("side", "contextual start");
+    await harness.command("side:ask", "read-only start");
+    await harness.command("side", "contextual again");
+    await harness.command("side:tangent", "tangent start");
 
     expect(createAgentSessionMock).toHaveBeenCalledTimes(4);
     const records = subSessionRecords.slice(0, 4);
@@ -1937,8 +1939,8 @@ describe("btw runtime behavior", () => {
     expect(records[3].session.dispose).not.toHaveBeenCalled();
 
     const overlay = harness.latestOverlayComponent();
-    expect(modeText(overlay)).toContain("BTW tangent");
-    const resets = getCustomEntries(harness.entries, "btw-thread-reset");
+    expect(modeText(overlay)).toContain("Side tangent");
+    const resets = getCustomEntries(harness.entries, "side-thread-reset");
     expect(resets.map((entry) => (entry.data as any)?.mode)).toEqual(["readonly", "contextual", "tangent"]);
   });
 
@@ -1947,69 +1949,69 @@ describe("btw runtime behavior", () => {
     promptStreamMock.mockImplementation(() => streamAnswer("read-only answer"));
 
     await firstHarness.runSessionStart();
-    await firstHarness.command("btw:ask", "read-only question");
+    await firstHarness.command("side:ask", "read-only question");
 
-    expect(getCustomEntries(firstHarness.entries, "btw-thread-reset").at(-1)?.data).toMatchObject({ mode: "readonly" });
+    expect(getCustomEntries(firstHarness.entries, "side-thread-reset").at(-1)?.data).toMatchObject({ mode: "readonly" });
 
     const restoredHarness = createHarness(firstHarness.entries);
     await restoredHarness.runEvent("session_start");
-    await restoredHarness.command("btw:ask", "");
+    await restoredHarness.command("side:ask", "");
 
     const overlay = restoredHarness.latestOverlayComponent();
     expect(modeText(overlay)).toContain("read-only");
     expect(transcriptText(overlay)).toContain("You  read-only question");
     expect(createAgentSessionMock.mock.calls.at(-1)?.[0].tools).toEqual(["read", "grep", "find", "ls"]);
-    expect(getCustomEntries(restoredHarness.entries, "btw-thread-reset")).toHaveLength(1);
+    expect(getCustomEntries(restoredHarness.entries, "side-thread-reset")).toHaveLength(1);
   });
 
-  it("supports --save on /btw:ask while keeping the read-only tool surface", async () => {
+  it("supports --save on /side:ask while keeping the read-only tool surface", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("Saved answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw:ask", "--save saved read-only question");
+    await harness.command("side:ask", "--save saved read-only question");
 
     expect(harness.sentMessages).toHaveLength(1);
     expect(harness.sentMessages[0]).toEqual({
       message: expect.objectContaining({
-        customType: "btw-note",
+        customType: "side-note",
         content: "**Question**\n\nsaved read-only question\n\n**Answer**\n\nSaved answer",
       }),
       options: undefined,
     });
     expect(subSessionRecords[0].options.tools).toEqual(["read", "grep", "find", "ls"]);
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
   });
 
-  it("opens a read-only composer from a composer-only /btw:ask", async () => {
+  it("opens a read-only composer from a composer-only /side:ask", async () => {
     const harness = createHarness();
 
     await harness.runSessionStart();
-    await harness.command("btw:ask", "");
+    await harness.command("side:ask", "");
 
     expect(harness.overlays).toHaveLength(1);
     const overlay = harness.latestOverlayComponent();
     expect(modeText(overlay)).toContain("read-only");
     expect(createAgentSessionMock.mock.calls.at(-1)?.[0].tools).toEqual(["read", "grep", "find", "ls"]);
-    const resets = getCustomEntries(harness.entries, "btw-thread-reset");
+    const resets = getCustomEntries(harness.entries, "side-thread-reset");
     expect(resets).toHaveLength(1);
     expect(resets.at(-1)?.data).toMatchObject({ mode: "readonly" });
   });
 
-  it("in-modal /btw:ask reuses command semantics and switches the thread to read-only", async () => {
+  it("in-modal /side:ask reuses command semantics and switches the thread to read-only", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
       .mockImplementationOnce(() => streamAnswer("Read-only answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlay = harness.latestOverlayComponent();
-    overlay.input.onSubmit?.("/btw:ask read-only follow-up");
+    overlay.input.onSubmit?.("/side:ask read-only follow-up");
     await flushAsyncWork();
 
-    const resets = getCustomEntries(harness.entries, "btw-thread-reset");
+    const resets = getCustomEntries(harness.entries, "side-thread-reset");
     expect(resets).toHaveLength(1);
     expect(resets.at(-1)?.data).toMatchObject({ mode: "readonly" });
     expect(subSessionRecords.at(-1)?.options.tools).toEqual(["read", "grep", "find", "ls"]);
@@ -2019,10 +2021,10 @@ describe("btw runtime behavior", () => {
     expect(transcript).not.toContain("You  first question");
   });
 
-  it.each(["btw", "side"])("dispatches in-modal /%s through contextual BTW semantics", async (command) => {
+  it.each(["side", "side"])("dispatches in-modal /%s through contextual Side semantics", async (command) => {
     const harness = createHarness();
     await harness.runSessionStart();
-    await harness.command("btw:ask", "");
+    await harness.command("side:ask", "");
     const overlay = harness.latestOverlayComponent();
     overlay.input.onSubmit?.(`/${command} contextual follow-up`);
     await flushAsyncWork();
@@ -2031,7 +2033,7 @@ describe("btw runtime behavior", () => {
     expect(modeText(overlay)).not.toContain("read-only");
   });
 
-  it("preserves BTW overlay recoverability after agent prompt failure", async () => {
+  it("preserves Side overlay recoverability after agent prompt failure", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(async function* () {
@@ -2047,7 +2049,7 @@ describe("btw runtime behavior", () => {
       .mockImplementationOnce(() => streamAnswer("Recovered answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "broken question");
+    await harness.command("side", "broken question");
 
     const overlay = harness.latestOverlayComponent();
     expect(statusText(overlay)).toContain("Request failed. Thread preserved for retry or follow-up.");
@@ -2056,21 +2058,21 @@ describe("btw runtime behavior", () => {
       message: "Sub-session prompt exploded",
       type: "error",
     });
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(0);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(0);
 
     overlay.input.onSubmit?.("retry question");
     await flushAsyncWork();
 
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
     expect(transcriptText(overlay)).toContain("Recovered answer");
-    expect(statusText(overlay)).toContain("Ready for a follow-up. Hidden BTW thread updated.");
+    expect(statusText(overlay)).toContain("Ready for a follow-up. Hidden Side thread updated.");
   });
 
-  it("subscribes to the BTW sub-session as soon as the overlay opens", async () => {
+  it("subscribes to the Side sub-session as soon as the overlay opens", async () => {
     const harness = createHarness();
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const record = subSessionRecords[0];
     expect(record).toBeDefined();
@@ -2078,13 +2080,13 @@ describe("btw runtime behavior", () => {
     expect(record.session.prompt).not.toHaveBeenCalled();
   });
 
-  it("clears a non-empty BTW composer on app.clear without dismissing the overlay", async () => {
+  it("clears a non-empty Side composer on app.clear without dismissing the overlay", async () => {
     const harness = createHarness([], {
       keybindingMatches: (_data, id) => id === "app.clear" || id === "tui.select.cancel",
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     overlay.input.setValue("draft follow-up");
@@ -2094,13 +2096,13 @@ describe("btw runtime behavior", () => {
     expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(0);
   });
 
-  it("dismisses the BTW overlay on app.clear when the composer is empty", async () => {
+  it("dismisses the Side overlay on app.clear when the composer is empty", async () => {
     const harness = createHarness([], {
       keybindingMatches: (_data, id) => id === "app.clear" || id === "tui.select.cancel",
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     overlay.input.setValue("");
@@ -2110,13 +2112,13 @@ describe("btw runtime behavior", () => {
     expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(1);
   });
 
-  it("still dismisses the BTW overlay on select cancel", async () => {
+  it("still dismisses the Side overlay on select cancel", async () => {
     const harness = createHarness([], {
       keybindingMatches: (_data, id) => id === "tui.select.cancel",
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     overlay.input.setValue("draft follow-up");
@@ -2134,7 +2136,7 @@ describe("btw runtime behavior", () => {
       .mockImplementationOnce(() => streamAnswer("Recovered after abort"));
 
     await harness.runSessionStart();
-    const pendingCommand = harness.command("btw", "first question");
+    const pendingCommand = harness.command("side", "first question");
     await flushAsyncWork();
 
     const overlay = harness.latestOverlayComponent();
@@ -2161,7 +2163,7 @@ describe("btw runtime behavior", () => {
     blocking.release();
     await pendingCommand;
     expect(firstRecord.getIsStreaming()).toBe(false);
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(0);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(0);
     expect(transcriptText(overlay)).toContain("first question");
     expect(transcriptText(overlay)).toContain("read");
     // The aborted turn has ended, so its result-less tool call no longer shows as running.
@@ -2172,7 +2174,7 @@ describe("btw runtime behavior", () => {
     await flushAsyncWork();
 
     expect(firstRecord.session.prompt).toHaveBeenLastCalledWith("follow-up after abort", { source: "extension" });
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
     expect(transcriptText(overlay)).toContain("first question");
     expect(transcriptText(overlay)).toContain("follow-up after abort");
     expect(transcriptText(overlay)).toContain("Recovered after abort");
@@ -2192,7 +2194,7 @@ describe("btw runtime behavior", () => {
     promptStreamMock.mockImplementation(() => blocking.stream());
 
     await harness.runSessionStart();
-    const pendingCommand = harness.command("btw", "partial question");
+    const pendingCommand = harness.command("side", "partial question");
     await flushAsyncWork();
 
     const overlay = harness.latestOverlayComponent();
@@ -2209,7 +2211,7 @@ describe("btw runtime behavior", () => {
       streaming: false,
     });
     expect(summaryText(overlay)).toContain("0 exchanges");
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(0);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(0);
   });
 
   it("waits for abort settlement before submitting a follow-up", async () => {
@@ -2221,7 +2223,7 @@ describe("btw runtime behavior", () => {
       .mockImplementationOnce(() => streamAnswer("Second follow-up after cancellation"));
 
     await harness.runSessionStart();
-    const pendingCommand = harness.command("btw", "cancel this");
+    const pendingCommand = harness.command("side", "cancel this");
     await flushAsyncWork();
 
     const overlay = harness.latestOverlayComponent();
@@ -2254,7 +2256,7 @@ describe("btw runtime behavior", () => {
     expect(record.session.prompt).toHaveBeenNthCalledWith(3, "second follow-up while cancelling", { source: "extension" });
     expect(record.session.abort).toHaveBeenCalledTimes(1);
     expect(record.session.dispose).not.toHaveBeenCalled();
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(2);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(2);
     expect(transcriptText(overlay)).toContain("First follow-up after cancellation");
     expect(transcriptText(overlay)).toContain("Second follow-up after cancellation");
     expect(transcriptText(overlay)).not.toContain("Agent is already processing");
@@ -2264,7 +2266,7 @@ describe("btw runtime behavior", () => {
     const harness = createHarness();
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     const record = subSessionRecords[0];
@@ -2290,7 +2292,7 @@ describe("btw runtime behavior", () => {
 
     expect(createAgentSessionMock).toHaveBeenCalledTimes(1);
     expect(record.session.prompt).not.toHaveBeenCalled();
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(0);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(0);
     expect(harness.overlays).toHaveLength(1);
   });
 
@@ -2300,7 +2302,7 @@ describe("btw runtime behavior", () => {
     promptStreamMock.mockImplementation(() => blocking.stream());
 
     await harness.runSessionStart();
-    const pendingCommand = harness.command("btw", "slow abort");
+    const pendingCommand = harness.command("side", "slow abort");
     await flushAsyncWork();
 
     const overlay = harness.latestOverlayComponent();
@@ -2331,23 +2333,23 @@ describe("btw runtime behavior", () => {
     expect(record.session.dispose).toHaveBeenCalledTimes(1);
   });
 
-  for (const handoffCommand of ["btw:inject", "btw:summarize"] as const) {
+  for (const handoffCommand of ["side:inject", "side:summarize"] as const) {
     it(`waits for a first pending turn before ${handoffCommand}`, async () => {
       const harness = createHarness();
       const blocking = createBlockingSuccessStream("First pending answer");
       promptStreamMock.mockImplementationOnce(() => blocking.stream());
-      if (handoffCommand === "btw:summarize") {
+      if (handoffCommand === "side:summarize") {
         promptStreamMock.mockImplementationOnce(() => streamAnswer("Pending turn summary"));
       }
 
       await harness.runSessionStart();
-      const pendingTurn = harness.command("btw", "first pending question");
+      const pendingTurn = harness.command("side", "first pending question");
       await flushAsyncWork();
       const handoff = harness.command(handoffCommand, "");
       await flushAsyncWork();
 
       expect(harness.sentUserMessages).toHaveLength(0);
-      expect(harness.notifications.some((entry) => entry.message.includes("No BTW thread"))).toBe(false);
+      expect(harness.notifications.some((entry) => entry.message.includes("No Side thread"))).toBe(false);
 
       blocking.release();
       await pendingTurn;
@@ -2355,7 +2357,7 @@ describe("btw runtime behavior", () => {
 
       expect(harness.sentUserMessages).toHaveLength(1);
       const content = String(harness.sentUserMessages[0]?.content);
-      if (handoffCommand === "btw:inject") {
+      if (handoffCommand === "side:inject") {
         expect(content).toContain("first pending question");
         expect(content).toContain("First pending answer");
       } else {
@@ -2372,7 +2374,7 @@ describe("btw runtime behavior", () => {
       .mockImplementationOnce(() => blocking.stream());
 
     await harness.runSessionStart();
-    await harness.command("btw", "existing question");
+    await harness.command("side", "existing question");
 
     const overlay = harness.latestOverlayComponent();
     const record = subSessionRecords[0];
@@ -2387,7 +2389,7 @@ describe("btw runtime behavior", () => {
 
     overlay.input.onEscape?.();
     await flushAsyncWork();
-    const handoff = harness.command("btw:inject", "");
+    const handoff = harness.command("side:inject", "");
     await flushAsyncWork();
 
     expect(harness.sentUserMessages).toHaveLength(0);
@@ -2411,7 +2413,7 @@ describe("btw runtime behavior", () => {
       .mockImplementationOnce(() => streamAnswer("Follow-up answer"));
 
     await harness.runSessionStart();
-    const pendingCommand = harness.command("btw", "aborted question");
+    const pendingCommand = harness.command("side", "aborted question");
     await flushAsyncWork();
 
     const overlay = harness.latestOverlayComponent();
@@ -2422,7 +2424,7 @@ describe("btw runtime behavior", () => {
 
     overlay.input.onSubmit?.("completed follow-up");
     await flushAsyncWork();
-    await harness.command("btw:inject", "");
+    await harness.command("side:inject", "");
 
     expect(harness.sentUserMessages).toHaveLength(1);
     expect(harness.sentUserMessages[0]?.content).toContain("completed follow-up");
@@ -2430,13 +2432,13 @@ describe("btw runtime behavior", () => {
     expect(harness.sentUserMessages[0]?.content).not.toContain("aborted question");
   });
 
-  it("allows main-session input to proceed while the BTW sub-session is streaming", async () => {
+  it("allows main-session input to proceed while the Side sub-session is streaming", async () => {
     const harness = createHarness();
     const blocking = createBlockingSuccessStream("Long-running answer");
     promptStreamMock.mockImplementation(() => blocking.stream());
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     const submitResult = overlay.input.onSubmit?.("inspect package metadata");
@@ -2463,7 +2465,7 @@ describe("btw runtime behavior", () => {
 
     expect(record.getIsStreaming()).toBe(false);
     expect(statusText(overlay)).toContain("Ready for a follow-up");
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
     expect(transcriptText(overlay)).toContain("Long-running answer");
 
     mainTurn.finish();
@@ -2474,7 +2476,7 @@ describe("btw runtime behavior", () => {
     const harness = createHarness();
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     const record = subSessionRecords[0];
@@ -2491,7 +2493,7 @@ describe("btw runtime behavior", () => {
     const harness = createHarness();
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     const firstRecord = subSessionRecords[0];
@@ -2508,10 +2510,10 @@ describe("btw runtime behavior", () => {
 
     expect(overlay.getTranscriptEntries()).toEqual([]);
 
-    await harness.command("btw", "");
+    await harness.command("side", "");
     const reopened = harness.latestOverlayComponent();
     expect(transcriptEntries(reopened)).toEqual([]);
-    expect(transcriptText(reopened)).toContain("No BTW thread yet. Ask a side question to start one.");
+    expect(transcriptText(reopened)).toContain("No Side thread yet. Ask a side question to start one.");
   });
 
   it("keeps the thread after Escape dismissal and restores it on reopen", async () => {
@@ -2519,9 +2521,9 @@ describe("btw runtime behavior", () => {
     promptStreamMock.mockImplementation(() => streamAnswer("First answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
     expect(harness.overlayHandles).toHaveLength(1);
 
     const firstRecord = subSessionRecords[0];
@@ -2533,7 +2535,7 @@ describe("btw runtime behavior", () => {
     expect(firstRecord.session.dispose).toHaveBeenCalledTimes(1);
     expect(firstRecord.getListenerCount()).toBe(0);
 
-    await harness.command("btw", "");
+    await harness.command("side", "");
     expect(harness.overlayHandles).toHaveLength(2);
 
     const reopened = harness.latestOverlayComponent();
@@ -2551,13 +2553,13 @@ describe("btw runtime behavior", () => {
       .mockImplementationOnce(() => streamAnswer("Second answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlay = harness.latestOverlayComponent();
     overlay.input.onSubmit?.("follow-up question");
     await flushAsyncWork();
 
-    const threadEntries = getCustomEntries(harness.entries, "btw-thread-entry");
+    const threadEntries = getCustomEntries(harness.entries, "side-thread-entry");
     expect(threadEntries).toHaveLength(2);
 
     const transcript = transcriptText(overlay);
@@ -2576,20 +2578,20 @@ describe("btw runtime behavior", () => {
       yield {
         type: "tool_execution_end" as const,
         toolName: "read",
-        result: { content: [{ type: "text", text: '{"name":"pi-btw"}' }] },
+        result: { content: [{ type: "text", text: '{"name":"pi-sidechat"}' }] },
       };
-      yield { type: "text_delta" as const, delta: "The package is pi-btw." };
+      yield { type: "text_delta" as const, delta: "The package is pi-sidechat." };
       yield {
         type: "done" as const,
         message: {
-          ...makeAssistantMessage("The package is pi-btw."),
-          content: buildAssistantContent("Inspecting package.json", "The package is pi-btw."),
+          ...makeAssistantMessage("The package is pi-sidechat."),
+          content: buildAssistantContent("Inspecting package.json", "The package is pi-sidechat."),
         },
       };
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "read package metadata");
+    await harness.command("side", "read package metadata");
 
     const overlay = harness.latestOverlayComponent();
     const entries = transcriptEntries(overlay);
@@ -2610,12 +2612,12 @@ describe("btw runtime behavior", () => {
     expect(entries[4]).toMatchObject({
       type: "tool-result",
       toolName: "read",
-      content: '{"name":"pi-btw"}',
+      content: '{"name":"pi-sidechat"}',
       truncated: false,
       isError: false,
       streaming: false,
     });
-    expect(entries[5]).toMatchObject({ type: "assistant-text", text: "The package is pi-btw.", streaming: false });
+    expect(entries[5]).toMatchObject({ type: "assistant-text", text: "The package is pi-sidechat.", streaming: false });
     expect(entries[6]).toMatchObject({ type: "turn-boundary", phase: "end" });
   });
 
@@ -2639,19 +2641,19 @@ describe("btw runtime behavior", () => {
           toolName: "read",
           result: { content: [{ type: "text", text: longToolResult }] },
         };
-        yield { type: "text_delta" as const, delta: "The package is pi-btw." };
+        yield { type: "text_delta" as const, delta: "The package is pi-sidechat." };
         yield {
           type: "done" as const,
           message: {
-            ...makeAssistantMessage("The package is pi-btw."),
-            content: buildAssistantContent("Inspecting package.json", "The package is pi-btw."),
+            ...makeAssistantMessage("The package is pi-sidechat."),
+            content: buildAssistantContent("Inspecting package.json", "The package is pi-sidechat."),
           },
         };
       })
       .mockImplementationOnce(() => streamAnswer("Second answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "read package metadata");
+    await harness.command("side", "read package metadata");
 
     const overlay = harness.latestOverlayComponent();
     overlay.input.onSubmit?.("second question");
@@ -2688,7 +2690,7 @@ describe("btw runtime behavior", () => {
         type: "tool_execution_end" as const,
         toolCallId: "call-read",
         toolName: "read",
-        result: { content: [{ type: "text", text: "name: pi-btw" }] },
+        result: { content: [{ type: "text", text: "name: pi-sidechat" }] },
       };
       await blocked;
       yield {
@@ -2701,7 +2703,7 @@ describe("btw runtime behavior", () => {
     });
 
     await harness.runSessionStart();
-    const pendingCommand = harness.command("btw", "run both tools");
+    const pendingCommand = harness.command("side", "run both tools");
     await flushAsyncWork();
     const overlay = harness.latestOverlayComponent();
 
@@ -2713,16 +2715,16 @@ describe("btw runtime behavior", () => {
     expect(readHeader).toBeGreaterThan(bashHeader);
     expect(lines[bashHeader + 1]).toContain("↳ running");
     // Badge row, then the output: a successful result has no header row.
-    expect(lines[readHeader + 1]).toContain("name: pi-btw");
+    expect(lines[readHeader + 1]).toContain("name: pi-sidechat");
     // Pairing, not arrival order: read's output paints under read, while bash's
     // block holds nothing but its own pending marker.
     const pendingBlock = lines.slice(bashHeader + 1, readHeader);
     expect(pendingBlock.some((line) => line.includes("↳ running"))).toBe(true);
-    expect(pendingBlock.some((line) => line.includes("pi-btw"))).toBe(false);
+    expect(pendingBlock.some((line) => line.includes("pi-sidechat"))).toBe(false);
 
     release();
     await pendingCommand;
-    await settleBtwTurn();
+    await settleSideTurn();
 
     lines = transcriptText(overlay).split("\n");
     const finalBashHeader = lines.findIndex((line) => line.includes("bash") && line.includes("sleep 2 && echo SLOW"));
@@ -2730,10 +2732,10 @@ describe("btw runtime behavior", () => {
     // Each result paints once, directly under the call that produced it: badge row,
     // then the output.
     expect(lines[finalBashHeader + 1]).toContain("SLOW");
-    expect(lines[finalBashHeader + 1]).not.toContain("pi-btw");
-    expect(lines[finalReadHeader + 1]).toContain("name: pi-btw");
+    expect(lines[finalBashHeader + 1]).not.toContain("pi-sidechat");
+    expect(lines[finalReadHeader + 1]).toContain("name: pi-sidechat");
     expect(finalReadHeader).toBeGreaterThan(finalBashHeader + 1);
-    expect(lines.slice(0, finalReadHeader).filter((line) => line.includes("name: pi-btw"))).toHaveLength(0);
+    expect(lines.slice(0, finalReadHeader).filter((line) => line.includes("name: pi-sidechat"))).toHaveLength(0);
     // The badge row names the command; the result row is the one carrying "SLOW" alone.
     expect(lines.filter((line) => line.includes("SLOW") && !line.includes("echo"))).toHaveLength(1);
     expect(lines.some((line) => line.includes("↳ running"))).toBe(false);
@@ -2759,7 +2761,7 @@ describe("btw runtime behavior", () => {
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "run it");
+    await harness.command("side", "run it");
 
     const overlay = harness.latestOverlayComponent();
     const transcript = transcriptText(overlay);
@@ -2797,7 +2799,7 @@ describe("btw runtime behavior", () => {
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "run it");
+    await harness.command("side", "run it");
 
     const overlay = harness.latestOverlayComponent();
     const stored = (overlay as any).readTranscriptEntries().find((entry: any) => entry.type === "tool-result");
@@ -2826,7 +2828,7 @@ describe("btw runtime behavior", () => {
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "run it");
+    await harness.command("side", "run it");
 
     const overlay = harness.latestOverlayComponent();
     const stored = (overlay as any).readTranscriptEntries().find((entry: any) => entry.type === "tool-result");
@@ -2841,7 +2843,7 @@ describe("btw runtime behavior", () => {
     // it - and flag a truncation that already happened upstream.
     const harness = createHarness([]);
     const kept = Array.from({ length: 2000 }, (_, i) => `LINE-${i + 8001}`).join("\n");
-    const asDelivered = `${kept}\n\n[Showing lines 8001-10000 of 10000. Full output: /tmp/btw-full.log]`;
+    const asDelivered = `${kept}\n\n[Showing lines 8001-10000 of 10000. Full output: /tmp/side-full.log]`;
 
     promptStreamMock.mockImplementationOnce(async function* () {
       yield { type: "tool_execution_start" as const, toolCallId: "call-capped", toolName: "bash", args: { command: "seq 10000" } };
@@ -2851,12 +2853,12 @@ describe("btw runtime behavior", () => {
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "run it");
+    await harness.command("side", "run it");
 
     const overlay = harness.latestOverlayComponent();
     const stored = (overlay as any).readTranscriptEntries().find((entry: any) => entry.type === "tool-result");
     expect(stored?.truncated).toBe(false);
-    expect(stored?.content).toContain("Full output: /tmp/btw-full.log");
+    expect(stored?.content).toContain("Full output: /tmp/side-full.log");
     // Its own note is not stamped on top of the main session's.
     expect(stored?.content).not.toContain("[Showing lines 1-");
   });
@@ -2864,7 +2866,7 @@ describe("btw runtime behavior", () => {
   it("spares the main session's note even when bash appends an exit status after it", async () => {
     const harness = createHarness([]);
     const kept = Array.from({ length: 2000 }, (_, i) => `LINE-${i + 8001}`).join("\n");
-    const asDelivered = `${kept}\n\n[Showing lines 8001-10000 of 10000. Full output: /tmp/btw-full.log]\n\nCommand exited with code 1`;
+    const asDelivered = `${kept}\n\n[Showing lines 8001-10000 of 10000. Full output: /tmp/side-full.log]\n\nCommand exited with code 1`;
 
     promptStreamMock.mockImplementationOnce(async function* () {
       yield { type: "tool_execution_start" as const, toolCallId: "call-failed", toolName: "bash", args: { command: "npm test" } };
@@ -2874,12 +2876,12 @@ describe("btw runtime behavior", () => {
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "run it");
+    await harness.command("side", "run it");
 
     const overlay = harness.latestOverlayComponent();
     const stored = (overlay as any).readTranscriptEntries().find((entry: any) => entry.type === "tool-result");
     expect(stored?.truncated).toBe(false);
-    expect(stored?.content).toContain("Full output: /tmp/btw-full.log");
+    expect(stored?.content).toContain("Full output: /tmp/side-full.log");
     expect(stored?.content).toContain("Command exited with code 1");
   });
 
@@ -2889,7 +2891,7 @@ describe("btw runtime behavior", () => {
     const harness = createHarness([]);
     const kept = Array.from({ length: 2000 }, (_, i) => `LINE-${i + 1}`);
     const asDelivered = `${kept.join("\n")}
-dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full output: /tmp/btw-full.log]"; // MENTIONED`;
+dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full output: /tmp/side-full.log]"; // MENTIONED`;
 
     promptStreamMock.mockImplementationOnce(async function* () {
       yield { type: "tool_execution_start" as const, toolCallId: "call-mention", toolName: "bash", args: { command: "rg Showing dist" } };
@@ -2899,7 +2901,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "run it");
+    await harness.command("side", "run it");
 
     const overlay = harness.latestOverlayComponent();
     const stored = (overlay as any).readTranscriptEntries().find((entry: any) => entry.type === "tool-result");
@@ -2912,7 +2914,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
   it("joins its own note to the main session's with a single newline", async () => {
     const harness = createHarness([]);
     const kept = Array.from({ length: 2001 }, (_, i) => `LINE-${i + 1}`).join("\n");
-    const asDelivered = `${kept}\n\n[Showing lines 1-2001 of 9999. Full output: /tmp/btw-full.log]`;
+    const asDelivered = `${kept}\n\n[Showing lines 1-2001 of 9999. Full output: /tmp/side-full.log]`;
 
     promptStreamMock.mockImplementationOnce(async function* () {
       yield { type: "tool_execution_start" as const, toolCallId: "call-doubled", toolName: "mcp_tool", args: { q: "all" } };
@@ -2922,12 +2924,12 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "run it");
+    await harness.command("side", "run it");
 
     const overlay = harness.latestOverlayComponent();
     const stored = (overlay as any).readTranscriptEntries().find((entry: any) => entry.type === "tool-result");
     expect(stored?.truncated).toBe(true);
-    expect(stored?.content).toContain("[Showing lines 1-2000 of 2001]\n[Showing lines 1-2001 of 9999. Full output: /tmp/btw-full.log]");
+    expect(stored?.content).toContain("[Showing lines 1-2000 of 2001]\n[Showing lines 1-2001 of 9999. Full output: /tmp/side-full.log]");
     expect(stored?.content).not.toContain("]\n\n\n[");
   });
 
@@ -2944,7 +2946,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "run it");
+    await harness.command("side", "run it");
 
     const overlay = harness.latestOverlayComponent();
     const stored = (overlay as any).readTranscriptEntries().find((entry: any) => entry.type === "tool-result");
@@ -2970,7 +2972,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "run it");
+    await harness.command("side", "run it");
 
     const overlay = harness.latestOverlayComponent();
     const stored = (overlay as any).readTranscriptEntries().find((entry: any) => entry.type === "tool-result");
@@ -2996,7 +2998,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     });
 
     await harness.runSessionStart();
-    const pending = harness.command("btw", "go");
+    const pending = harness.command("side", "go");
     await flushAsyncWork();
 
     const overlay = harness.latestOverlayComponent();
@@ -3019,7 +3021,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
 
     release();
     await pending;
-    await settleBtwTurn();
+    await settleSideTurn();
 
     const finished = transcriptText(harness.latestOverlayComponent());
     expect(finished).not.toContain("↳ running…");
@@ -3035,12 +3037,12 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
 
     promptStreamMock.mockImplementationOnce(async function* () {
       yield { type: "thinking_delta" as const, delta: "Inspecting package.json" };
-      yield { type: "text_delta" as const, delta: "The package is pi-btw." };
+      yield { type: "text_delta" as const, delta: "The package is pi-sidechat." };
       yield {
         type: "done" as const,
         message: {
-          ...makeAssistantMessage("The package is pi-btw."),
-          content: buildAssistantContent("Inspecting package.json", "The package is pi-btw."),
+          ...makeAssistantMessage("The package is pi-sidechat."),
+          content: buildAssistantContent("Inspecting package.json", "The package is pi-sidechat."),
         },
       };
     });
@@ -3048,7 +3050,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     await harness.runSessionStart();
     delete (harness.api as any).getSettings;
 
-    await harness.command("btw", "what is this package?");
+    await harness.command("side", "what is this package?");
 
     const overlay = harness.latestOverlayComponent();
     // transcriptText() refreshes, so the assertion covers the real read: a rebuild
@@ -3071,18 +3073,18 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
 
     promptStreamMock.mockImplementationOnce(async function* () {
       yield { type: "thinking_delta" as const, delta: "Inspecting package.json" };
-      yield { type: "text_delta" as const, delta: "The package is pi-btw." };
+      yield { type: "text_delta" as const, delta: "The package is pi-sidechat." };
       yield {
         type: "done" as const,
         message: {
-          ...makeAssistantMessage("The package is pi-btw."),
-          content: buildAssistantContent("Inspecting package.json", "The package is pi-btw."),
+          ...makeAssistantMessage("The package is pi-sidechat."),
+          content: buildAssistantContent("Inspecting package.json", "The package is pi-sidechat."),
         },
       };
     });
 
     await harness.runSessionStart();
-    await harness.command("btw", "what is this package?");
+    await harness.command("side", "what is this package?");
 
     const overlay = harness.latestOverlayComponent();
 
@@ -3148,7 +3150,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     promptStreamMock.mockImplementation(() => failing.stream());
 
     await harness.runSessionStart();
-    const pendingCommand = harness.command("btw", "read package metadata");
+    const pendingCommand = harness.command("side", "read package metadata");
     await flushAsyncWork();
 
     const overlay = harness.latestOverlayComponent();
@@ -3169,7 +3171,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     entries = transcriptEntries(overlay);
     expect(findLatest(entries, (entry: any) => entry.type === "tool-result")).toMatchObject({
       toolName: "read",
-      content: '{"name":"pi-btw"}',
+      content: '{"name":"pi-sidechat"}',
       truncated: false,
       isError: false,
       streaming: false,
@@ -3181,13 +3183,13 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(statusText(overlay)).toContain("Request failed. Thread preserved for retry or follow-up.");
   });
 
-  it("updates assistant transcript text incrementally while the BTW response streams", async () => {
+  it("updates assistant transcript text incrementally while the Side response streams", async () => {
     const harness = createHarness();
     const blocking = createBlockingAnswerStream("Partial answer");
     promptStreamMock.mockImplementation(() => blocking.stream());
 
     await harness.runSessionStart();
-    const pendingCommand = harness.command("btw", "stream it");
+    const pendingCommand = harness.command("side", "stream it");
     await flushAsyncWork();
 
     const overlay = harness.latestOverlayComponent();
@@ -3214,7 +3216,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       .mockImplementationOnce(() => streamAnswer("Second answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlay = harness.latestOverlayComponent();
     overlay.input.setValue("follow-up question");
@@ -3236,7 +3238,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     promptStreamMock.mockImplementation(() => streamAnswer("First answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const transcript = transcriptText(harness.latestOverlayComponent());
     expect(transcript).toContain("<bg:userMessageBg>");
@@ -3259,7 +3261,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     promptStreamMock.mockImplementation(() => streamAnswer(answer));
 
     await harness.runSessionStart();
-    await harness.command("btw", "show the result");
+    await harness.command("side", "show the result");
 
     const rendered = harness.latestOverlayComponent().render(72);
     const transcript = rendered.join("\n");
@@ -3276,14 +3278,14 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(resized.every((line: string) => visibleWidth(line) <= 90)).toBe(true);
   });
 
-  it("renders saved BTW notes as Markdown, including legacy note details", () => {
+  it("renders saved Side notes as Markdown, including legacy note details", () => {
     const harness = createHarness();
-    const renderMessage = harness.messageRenderers.get("btw-note");
+    const renderMessage = harness.messageRenderers.get("side-note");
     expect(renderMessage).toBeTypeOf("function");
 
     const box = renderMessage(
       {
-        customType: "btw-note",
+        customType: "side-note",
         content: "Q: legacy question\n\nA: raw answer",
         details: {
           question: "legacy question",
@@ -3313,9 +3315,9 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     harness.setCredentials(false);
 
     await harness.runSessionStart();
-    await harness.command("btw", "why did this fail?");
+    await harness.command("side", "why did this fail?");
 
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(0);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(0);
     const overlay = harness.latestOverlayComponent();
     overlay.refresh();
     expect(statusText(overlay)).toContain("No credentials available for test-provider/test-model.");
@@ -3325,24 +3327,24 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     });
   });
 
-  it("displays inline BTW responses as visible notes in RPC mode", async () => {
+  it("displays inline Side responses as visible notes in RPC mode", async () => {
     const harness = createHarness([], { contextMode: "rpc" });
     promptStreamMock.mockImplementation(() => streamAnswer("RPC answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "rpc question");
+    await harness.command("side", "rpc question");
 
     expect(harness.overlays).toHaveLength(0);
     expect(harness.sentMessages).toHaveLength(1);
     expect(harness.sentMessages[0]).toEqual({
       message: expect.objectContaining({
-        customType: "btw-note",
+        customType: "side-note",
         display: true,
         content: "**Question**\n\nrpc question\n\n**Answer**\n\nRPC answer",
       }),
       options: undefined,
     });
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
   });
 
   it("does not duplicate an explicitly saved RPC response and queues it while the main session is busy", async () => {
@@ -3351,12 +3353,12 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     harness.setIdle(false);
 
     await harness.runSessionStart();
-    await harness.command("btw", "--save busy question");
+    await harness.command("side", "--save busy question");
 
     expect(harness.sentMessages).toHaveLength(1);
     expect(harness.sentMessages[0]).toEqual({
       message: expect.objectContaining({
-        customType: "btw-note",
+        customType: "side-note",
         display: true,
         content: "**Question**\n\nbusy question\n\n**Answer**\n\nBusy RPC answer",
       }),
@@ -3364,11 +3366,11 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     });
   });
 
-  for (const commandName of ["btw", "btw:tangent", "btw:new"] as const) {
+  for (const commandName of ["side", "side:tangent", "side:new"] as const) {
     it(`guides ${commandName} users without clearing their thread when RPC cannot open a composer`, async () => {
       const existingEntry = {
         type: "custom",
-        customType: "btw-thread-entry",
+        customType: "side-thread-entry",
         data: {
           question: "existing question",
           thinking: "",
@@ -3387,8 +3389,8 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
 
       expect(createAgentSessionMock).not.toHaveBeenCalled();
       expect(harness.overlays).toHaveLength(0);
-      expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
-      expect(getCustomEntries(harness.entries, "btw-thread-reset")).toHaveLength(0);
+      expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
+      expect(getCustomEntries(harness.entries, "side-thread-reset")).toHaveLength(0);
       expect(harness.notifications.at(-1)).toMatchObject({
         message: expect.stringContaining("Pass the question inline instead."),
         type: "warning",
@@ -3396,12 +3398,12 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     });
   }
 
-  it("keeps BTW in a top-centered non-capturing overlay and does not leave a persistent widget above the main input", async () => {
+  it("keeps Side in a top-centered non-capturing overlay and does not leave a persistent widget above the main input", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("Overlay answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "overlay question");
+    await harness.command("side", "overlay question");
 
     expect(harness.overlays.at(-1)?.factoryOptions).toMatchObject({
       overlay: true,
@@ -3410,7 +3412,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
         nonCapturing: true,
       },
     });
-    expect(harness.widgets.some((entry) => entry.key === "btw" && typeof entry.content === "function")).toBe(false);
+    expect(harness.widgets.some((entry) => entry.key === "side" && typeof entry.content === "function")).toBe(false);
   });
 
   it("defaults to the framed window width and advertises the Alt+w/h hints", async () => {
@@ -3418,7 +3420,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     promptStreamMock.mockImplementation(() => streamAnswer("Overlay answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "overlay question");
+    await harness.command("side", "overlay question");
 
     expect(harness.overlays.at(-1)?.factoryOptions?.overlayOptions).toMatchObject({
       width: "78%",
@@ -3436,7 +3438,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     promptStreamMock.mockImplementation(() => streamAnswer("Overlay answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "overlay question");
+    await harness.command("side", "overlay question");
 
     const overlay = harness.latestOverlayComponent();
     overlay.setDraft("kept draft");
@@ -3471,7 +3473,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     promptStreamMock.mockImplementation(() => streamAnswer("Framed answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "overlay question");
+    await harness.command("side", "overlay question");
 
     // Window mode: full box frame with corners and vertical bars.
     const windowRender = harness.latestOverlayComponent().render(80);
@@ -3499,7 +3501,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     promptStreamMock.mockImplementation(() => streamAnswer("Overlay answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "overlay question");
+    await harness.command("side", "overlay question");
 
     const overlay = harness.latestOverlayComponent();
     overlay.refresh();
@@ -3530,7 +3532,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
   it("keeps the bottom rule when the terminal shrinks while the dialog is open", async () => {
     const harness = createHarness();
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
     const overlay = harness.latestOverlayComponent();
 
     // Pi re-resolves maxHeight per render; the dialog must fit rows - top margin (19 - 1 = 18).
@@ -3551,10 +3553,10 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     setTerminalRows(24);
     const harness = createHarness();
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
-    overlay.setDraft("/btw");
+    overlay.setDraft("/side");
     // Five visible rows for eleven matches: the menu has to follow the highlight, not the list
     // start, or the selected command ends up outside it.
     for (let i = 0; i < 4; i++) overlay.handleInput("\x1b[B");
@@ -3563,7 +3565,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(lines).toHaveLength(18);
     const menuRows = lines.filter((line: string) => /^│[→ ] \//.test(line));
     expect(menuRows).toHaveLength(5);
-    expect(menuRows.join("\n")).toContain("→ /btw:clear");
+    expect(menuRows.join("\n")).toContain("→ /side:clear");
 
     overlay.handleInput("\x1bh");
     const fullLines = overlay.render(80) as string[];
@@ -3571,15 +3573,15 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(fullLines).toHaveLength(23);
     const fullMenuRows = fullLines.filter((line: string) => /^│[→ ] \//.test(line));
     expect(fullMenuRows).toHaveLength(5);
-    expect(fullMenuRows.join("\n")).toContain("→ /btw:clear");
+    expect(fullMenuRows.join("\n")).toContain("→ /side:clear");
     expect(fullLines.at(-1)).toMatch(/└/);
-    expect(overlay.getDraft()).toBe("/btw");
+    expect(overlay.getDraft()).toBe("/side");
   });
 
   it("resizes an unfocused overlay without taking focus back", async () => {
     const harness = createHarness();
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     const handle = harness.overlayHandles.at(-1);
@@ -3597,7 +3599,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
   it("keeps the full height across an Alt+w width toggle", async () => {
     const harness = createHarness();
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     overlay.handleInput("\x1bh");
@@ -3615,7 +3617,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
   it("combines full width with full height", async () => {
     const harness = createHarness();
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     harness.latestOverlayComponent().handleInput("\x1bw");
     await flushAsyncWork();
@@ -3641,7 +3643,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
 
     // The ignored Alt+h must not leak into the height mode of the next dialog: a 40-row
     // terminal opens at the 31-row window height, not the 39-row full height.
-    await harness.command("btw", "");
+    await harness.command("side", "");
     expect(harness.latestOverlayComponent().render(80)).toHaveLength(31);
   });
 
@@ -3649,7 +3651,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     setTerminalRows(24);
     const harness = createHarness();
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     // An 18-row dialog leaves 18 - chrome(9) - one transcript row = 8 menu rows, capped at 5.
     const overlay = harness.latestOverlayComponent();
@@ -3665,22 +3667,22 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     setTerminalRows(12);
     const harness = createHarness();
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
-    overlay.setDraft("/btw:th");
+    overlay.setDraft("/side:th");
     expect(overlay.render(80).filter((line: string) => /^│[→ ] \//.test(line))).toHaveLength(0);
 
     // No row to paint the menu in, but the keys still complete instead of submitting the draft.
     overlay.handleInput("\t");
-    expect(overlay.getDraft()).toBe("/btw:thinking ");
+    expect(overlay.getDraft()).toBe("/side:thinking ");
   });
 
   it("does not change Pi-owned terminal mouse reporting in fullscreen mode", async () => {
     const harness = createHarness([], { tuiMode: "fullscreen" });
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     overlay.input.onEscape?.();
@@ -3689,11 +3691,11 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(harness.terminalWrites).toEqual([]);
   });
 
-  it("balances BTW-owned terminal mouse reporting in regular mode", async () => {
+  it("balances Side-owned terminal mouse reporting in regular mode", async () => {
     const harness = createHarness([], { tuiMode: "regular" });
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     expect(harness.terminalWrites).toEqual(["\x1b[?1000h\x1b[?1006h"]);
 
@@ -3707,11 +3709,11 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     ]);
   });
 
-  it("toggles BTW overlay focus with every default key without closing it", async () => {
+  it("toggles Side overlay focus with every default key without closing it", async () => {
     const harness = createHarness();
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     const handle = harness.overlayHandles.at(-1);
@@ -3741,11 +3743,11 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(hintsText(overlay)).not.toContain("Ctrl+Alt+w");
   });
 
-  it("marks the overlay input focused when BTW opens so the cursor stays in the composer", async () => {
+  it("marks the overlay input focused when Side opens so the cursor stays in the composer", async () => {
     const harness = createHarness();
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     expect(harness.overlayHandles.at(-1)?.isFocused()).toBe(true);
@@ -3753,11 +3755,11 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(overlay.input.focused).toBe(true);
   });
 
-  it("forwards terminal input from the focused overlay to the embedded BTW input", async () => {
+  it("forwards terminal input from the focused overlay to the embedded Side input", async () => {
     const harness = createHarness();
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     const inputHandleSpy = vi.spyOn(overlay.input, "handleInput");
@@ -3767,7 +3769,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(inputHandleSpy).toHaveBeenCalledWith("abc");
   });
 
-  it("renders BTW as a bordered dialog with an internal transcript viewport", async () => {
+  it("renders Side as a bordered dialog with an internal transcript viewport", async () => {
     const harness = createHarness();
     const longAnswer = Array.from({ length: 24 }, (_, index) => `line ${index + 1} of a long answer`).join("\n");
 
@@ -3776,7 +3778,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       .mockImplementationOnce(() => streamAnswer(longAnswer));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlay = harness.latestOverlayComponent();
     const firstRender = overlay.render(80);
@@ -3803,7 +3805,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     promptStreamMock.mockImplementationOnce(() => streamAnswer(answer));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlay = harness.latestOverlayComponent();
     const frame = () => paintedFrame(overlay);
@@ -3837,7 +3839,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(frame()).toMatch(/↑\d+ ↓0/);
   });
 
-  it("keeps the BTW modal at a fixed reading height, uses one frame color, and preserves stacked body indentation", async () => {
+  it("keeps the Side modal at a fixed reading height, uses one frame color, and preserves stacked body indentation", async () => {
     const harness = createHarness([], {
       theme: {
         fg: (name: string, text: string) => `<fg:${name}>${text}</fg:${name}>`,
@@ -3849,7 +3851,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     promptStreamMock.mockImplementationOnce(() => streamAnswer("First answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     const emptyLines = overlay.render(80);
@@ -3858,7 +3860,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     await flushAsyncWork();
 
     const populatedLines = overlay.render(80);
-    const emptyStateLine = emptyLines.find((line: string) => line.includes("No BTW thread yet."));
+    const emptyStateLine = emptyLines.find((line: string) => line.includes("No Side thread yet."));
     const inputLine = populatedLines.at(-3);
     const assistantBodyLine = populatedLines.find((line: string) => line.includes("First answer"));
 
@@ -3867,14 +3869,14 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(emptyLines[0]).not.toContain("<fg:accent>┌");
     expect(emptyLines.at(-1)).toContain("<fg:border>└");
     expect(emptyLines.at(-1)).not.toContain("<fg:accent>└");
-    expect(emptyStateLine).toContain("<fg:border>│</fg:border><fg:dim>No BTW thread yet.");
-    expect(emptyStateLine).not.toContain("<fg:border>│</fg:border> <fg:dim>No BTW thread yet.");
+    expect(emptyStateLine).toContain("<fg:border>│</fg:border><fg:dim>No Side thread yet.");
+    expect(emptyStateLine).not.toContain("<fg:border>│</fg:border> <fg:dim>No Side thread yet.");
     expect(assistantBodyLine).toContain("<fg:border>│</fg:border>    First answer");
     expect(inputLine).toContain("<fg:border>│</fg:border>> ");
     expect(inputLine).not.toContain("\x1b_pi:c\x07");
   });
 
-  it("/btw:new appends a reset marker, disposes the old sub-session, clears prior hidden thread state, stays contextual, and reopens a fresh thread", async () => {
+  it("/side:new appends a reset marker, disposes the old sub-session, clears prior hidden thread state, stays contextual, and reopens a fresh thread", async () => {
     const harness = createHarness([
       {
         id: "leaf",
@@ -3901,10 +3903,10 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       });
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
     const firstRecord = subSessionRecords[0];
 
-    await harness.command("btw:new", "replacement question");
+    await harness.command("side:new", "replacement question");
 
     expect(firstRecord.session.abort).toHaveBeenCalledTimes(1);
     expect(firstRecord.session.dispose).toHaveBeenCalledTimes(1);
@@ -3918,27 +3920,27 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(postResetTranscript).toContain("You  replacement question");
     expect(postResetTranscript).toContain("Replacement answer");
 
-    await harness.command("btw:new", "");
+    await harness.command("side:new", "");
 
-    const resets = getCustomEntries(harness.entries, "btw-thread-reset");
+    const resets = getCustomEntries(harness.entries, "side-thread-reset");
     expect(resets).toHaveLength(2);
     expect(resets.at(-1)?.data).toMatchObject({ mode: "contextual" });
 
-    const threadEntries = getCustomEntries(harness.entries, "btw-thread-entry");
+    const threadEntries = getCustomEntries(harness.entries, "side-thread-entry");
     expect(threadEntries).toHaveLength(2);
 
     const overlay = harness.latestOverlayComponent();
     const transcript = transcriptText(overlay);
-    expect(transcript).toContain("No BTW thread yet. Ask a side question to start one.");
-    expect(statusText(overlay)).toContain("Started a fresh BTW thread.");
+    expect(transcript).toContain("No Side thread yet. Ask a side question to start one.");
+    expect(statusText(overlay)).toContain("Started a fresh Side thread.");
   });
 
-  it("switching between /btw:tangent and /btw appends reset markers and tangent requests omit inherited main-session conversation", async () => {
+  it("switching between /side:tangent and /side appends reset markers and tangent requests omit inherited main-session conversation", async () => {
     const mainVisibleNote = {
       type: "custom",
       role: "custom",
-      customType: "btw-note",
-      content: "saved btw note",
+      customType: "side-note",
+      content: "saved side note",
     } as SessionEntry;
     const mainRegularUser = {
       type: "message",
@@ -3949,11 +3951,11 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     const harness = createHarness([mainVisibleNote, mainRegularUser]);
 
     await harness.runSessionStart();
-    await harness.command("btw", "contextual start");
-    await harness.command("btw:tangent", "tangent start");
-    await harness.command("btw", "contextual again");
+    await harness.command("side", "contextual start");
+    await harness.command("side:tangent", "tangent start");
+    await harness.command("side", "contextual again");
 
-    const resets = getCustomEntries(harness.entries, "btw-thread-reset");
+    const resets = getCustomEntries(harness.entries, "side-thread-reset");
     expect(resets).toHaveLength(2);
     expect(resets.map((entry) => (entry.data as any)?.mode)).toEqual(["tangent", "contextual"]);
 
@@ -3964,11 +3966,11 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     const tangentTexts = callTexts.find((texts) => texts.at(-1) === "tangent start");
     expect(tangentTexts).toBeDefined();
     expect(tangentTexts).not.toContain("main session task");
-    expect(tangentTexts).not.toContain("saved btw note");
+    expect(tangentTexts).not.toContain("saved side note");
 
     const contextualTexts = callTexts.find((texts) => texts.at(-1) === "contextual start");
     if (contextualTexts) {
-      expect(contextualTexts).not.toContain("saved btw note");
+      expect(contextualTexts).not.toContain("saved side note");
     }
 
     const overlay = harness.latestOverlayComponent();
@@ -3979,49 +3981,49 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(transcript).not.toContain("default:tangent start");
   });
 
-  it("/btw:clear dismisses the overlay, disposes the active sub-session, appends a reset marker, and restore only rehydrates entries after the last reset", async () => {
+  it("/side:clear dismisses the overlay, disposes the active sub-session, appends a reset marker, and restore only rehydrates entries after the last reset", async () => {
     const seedEntries: SessionEntry[] = [
-      { type: "custom", customType: "btw-thread-entry", data: { question: "old q", thinking: "", answer: "old a", provider: "p", model: "m", thinkingLevel: "off", timestamp: 1 } },
-      { type: "custom", customType: "btw-thread-reset", data: { timestamp: 2, mode: "tangent" } },
-      { type: "custom", customType: "btw-thread-entry", data: { question: "new q", thinking: "", answer: "new a", provider: "p", model: "m", thinkingLevel: "off", timestamp: 3 } },
+      { type: "custom", customType: "side-thread-entry", data: { question: "old q", thinking: "", answer: "old a", provider: "p", model: "m", thinkingLevel: "off", timestamp: 1 } },
+      { type: "custom", customType: "side-thread-reset", data: { timestamp: 2, mode: "tangent" } },
+      { type: "custom", customType: "side-thread-entry", data: { question: "new q", thinking: "", answer: "new a", provider: "p", model: "m", thinkingLevel: "off", timestamp: 3 } },
     ];
     const harness = createHarness(seedEntries);
 
     await harness.runEvent("session_start");
-    await harness.command("btw", "");
+    await harness.command("side", "");
     let overlay = harness.latestOverlayComponent();
     expect(transcriptText(overlay)).toContain("You  new q");
     expect(transcriptText(overlay)).not.toContain("You  old q");
 
-    await harness.command("btw", "restore-visible");
+    await harness.command("side", "restore-visible");
     expect(harness.overlayHandles).toHaveLength(1);
 
     const activeRecord = subSessionRecords[0];
-    const resetCountBeforeClear = getCustomEntries(harness.entries, "btw-thread-reset").length;
-    await harness.command("btw:clear", "");
+    const resetCountBeforeClear = getCustomEntries(harness.entries, "side-thread-reset").length;
+    await harness.command("side:clear", "");
 
     expect(activeRecord.session.abort).toHaveBeenCalledTimes(1);
     expect(activeRecord.session.dispose).toHaveBeenCalledTimes(1);
     expect(activeRecord.getListenerCount()).toBe(0);
 
-    const resets = getCustomEntries(harness.entries, "btw-thread-reset");
+    const resets = getCustomEntries(harness.entries, "side-thread-reset");
     expect(resets).toHaveLength(resetCountBeforeClear + 1);
     expect(resets.at(-1)?.data).toMatchObject({ mode: "contextual" });
-    expect(harness.notifications.at(-1)).toEqual({ message: "Cleared BTW thread.", type: "info" });
+    expect(harness.notifications.at(-1)).toEqual({ message: "Cleared Side thread.", type: "info" });
 
     await harness.runEvent("session_start");
-    await harness.command("btw", "");
+    await harness.command("side", "");
     overlay = harness.latestOverlayComponent();
-    expect(transcriptText(overlay)).toContain("No BTW thread yet. Ask a side question to start one.");
+    expect(transcriptText(overlay)).toContain("No Side thread yet. Ask a side question to start one.");
 
     harness.entries.push({
       type: "custom",
-      customType: "btw-thread-entry",
+      customType: "side-thread-entry",
       data: { question: "post-clear q", thinking: "", answer: "post-clear a", provider: "p", model: "m", thinkingLevel: "off", timestamp: 4 },
     });
 
     await harness.runEvent("session_tree");
-    await harness.command("btw", "");
+    await harness.command("side", "");
     overlay = harness.latestOverlayComponent();
     const transcript = transcriptText(overlay);
     expect(transcript).toContain("You  post-clear q");
@@ -4029,13 +4031,13 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(transcript).not.toContain("You  new q");
   });
 
-  it("/btw:clear during active tool execution aborts the prompt, disposes the sub-session, and leaves no partial thread", async () => {
+  it("/side:clear during active tool execution aborts the prompt, disposes the sub-session, and leaves no partial thread", async () => {
     const harness = createHarness();
     const blocking = createBlockingToolStream();
     promptStreamMock.mockImplementation(() => blocking.stream());
 
     await harness.runSessionStart();
-    const pendingCommand = harness.command("btw", "long running tool");
+    const pendingCommand = harness.command("side", "long running tool");
     await flushAsyncWork();
 
     const overlay = harness.latestOverlayComponent();
@@ -4044,51 +4046,51 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(statusText(overlay)).toContain("running tool: read");
     expect(activeRecord.getIsStreaming()).toBe(true);
 
-    await harness.command("btw:clear", "");
+    await harness.command("side:clear", "");
     await flushAsyncWork();
 
     expect(activeRecord.session.abort).toHaveBeenCalledTimes(1);
     expect(activeRecord.session.dispose).toHaveBeenCalledTimes(1);
     expect(activeRecord.getListenerCount()).toBe(0);
     expect(activeRecord.getIsStreaming()).toBe(false);
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(0);
-    expect(getCustomEntries(harness.entries, "btw-thread-reset")).toHaveLength(1);
-    expect(harness.notifications.at(-1)).toEqual({ message: "Cleared BTW thread.", type: "info" });
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(0);
+    expect(getCustomEntries(harness.entries, "side-thread-reset")).toHaveLength(1);
+    expect(harness.notifications.at(-1)).toEqual({ message: "Cleared Side thread.", type: "info" });
     expect(overlayHandle?.hideCalls).toBe(1);
 
     blocking.release();
     await pendingCommand;
 
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(0);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(0);
 
-    await harness.command("btw", "");
-    expect(transcriptText(harness.latestOverlayComponent())).toContain("No BTW thread yet. Ask a side question to start one.");
+    await harness.command("side", "");
+    expect(transcriptText(harness.latestOverlayComponent())).toContain("No Side thread yet. Ask a side question to start one.");
   });
 
   it("restore behavior is consistent across session_start and session_tree", async () => {
     const entries: SessionEntry[] = [
-      { type: "custom", customType: "btw-thread-reset", data: { timestamp: 1, mode: "tangent" } },
-      { type: "custom", customType: "btw-thread-entry", data: { question: "restored q", thinking: "", answer: "restored a", provider: "p", model: "m", thinkingLevel: "off", timestamp: 2 } },
+      { type: "custom", customType: "side-thread-reset", data: { timestamp: 1, mode: "tangent" } },
+      { type: "custom", customType: "side-thread-entry", data: { question: "restored q", thinking: "", answer: "restored a", provider: "p", model: "m", thinkingLevel: "off", timestamp: 2 } },
     ];
 
     for (const eventName of ["session_start", "session_tree"]) {
       const harness = createHarness(entries);
       await harness.runEvent(eventName);
-      await harness.command("btw", "");
+      await harness.command("side", "");
       const overlay = harness.latestOverlayComponent();
       const transcript = transcriptText(overlay);
       expect(transcript).toContain("You  restored q");
       expect(transcript).toContain("restored a");
-      expect(modeText(overlay)).toContain("BTW tangent");
+      expect(modeText(overlay)).toContain("Side tangent");
     }
   });
 
-  it("/btw:inject success extracts the active sub-session thread, disposes it, dismisses the overlay, and reopens fresh", async () => {
+  it("/side:inject success extracts the active sub-session thread, disposes it, dismisses the overlay, and reopens fresh", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("First answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlayHandle = harness.overlayHandles.at(-1);
     const record = subSessionRecords[0];
@@ -4104,7 +4106,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       makeAssistantMessage("Second answer"),
     );
 
-    await harness.command("btw:inject", "Use this as supporting context.");
+    await harness.command("side:inject", "Use this as supporting context.");
 
     expect(harness.sentUserMessages).toHaveLength(1);
     expect(harness.sentUserMessages[0]).toEqual({
@@ -4112,28 +4114,28 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
         "Here is a side conversation I had. Use this as supporting context.\n\nUser: first question\nAssistant: First answer\n\n---\n\nUser: second question\nAssistant: Second answer",
       options: undefined,
     });
-    expect(getCustomEntries(harness.entries, "btw-thread-reset")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-reset")).toHaveLength(1);
     expect(record.session.dispose).toHaveBeenCalledTimes(1);
     expect(overlayHandle?.hideCalls).toBe(1);
     expect(harness.notifications.at(-1)).toEqual({
-      message: "Injected BTW thread (2 exchanges).",
+      message: "Injected Side thread (2 exchanges).",
       type: "info",
     });
 
-    await harness.command("btw", "");
+    await harness.command("side", "");
     const reopened = harness.latestOverlayComponent();
-    expect(transcriptText(reopened)).toContain("No BTW thread yet. Ask a side question to start one.");
+    expect(transcriptText(reopened)).toContain("No Side thread yet. Ask a side question to start one.");
   });
 
-  it("/btw:inject while the main session is busy delivers to the main session as a follow-up", async () => {
+  it("/side:inject while the main session is busy delivers to the main session as a follow-up", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("Busy answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "busy question");
+    await harness.command("side", "busy question");
     harness.setIdle(false);
 
-    await harness.command("btw:inject", "Queue this behind the active turn.");
+    await harness.command("side:inject", "Queue this behind the active turn.");
 
     expect(harness.sentUserMessages).toHaveLength(1);
     expect(harness.sentUserMessages[0]).toEqual({
@@ -4142,17 +4144,17 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     });
   });
 
-  it("/btw:inject with an empty sub-session warns without disposing the ready BTW session", async () => {
+  it("/side:inject with an empty sub-session warns without disposing the ready Side session", async () => {
     const harness = createHarness();
 
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
 
     const overlay = harness.latestOverlayComponent();
     const overlayHandle = harness.overlayHandles.at(-1);
     const record = subSessionRecords[0];
 
-    await harness.command("btw:inject", "");
+    await harness.command("side:inject", "");
 
     expect(harness.sentUserMessages).toHaveLength(0);
     expect(record.session.dispose).not.toHaveBeenCalled();
@@ -4160,68 +4162,68 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(record.getListenerCount()).toBe(1);
     expect(overlayHandle?.isHidden()).toBe(false);
     expect(statusText(overlay)).toContain("Ready. Enter submits; Escape dismisses without clearing.");
-    expect(transcriptText(overlay)).toContain("No BTW thread yet. Ask a side question to start one.");
+    expect(transcriptText(overlay)).toContain("No Side thread yet. Ask a side question to start one.");
     expect(harness.notifications.at(-1)).toEqual({
-      message: "No BTW thread to inject.",
+      message: "No Side thread to inject.",
       type: "warning",
     });
   });
 
-  it("/btw:copy copies the last BTW answer without touching the thread", async () => {
+  it("/side:copy copies the last Side answer without touching the thread", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
       .mockImplementationOnce(() => streamAnswer("Second answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
-    await harness.command("btw", "second question");
+    await harness.command("side", "first question");
+    await harness.command("side", "second question");
 
     const record = subSessionRecords[0];
-    await harness.command("btw:copy", "");
+    await harness.command("side:copy", "");
 
     expect(copyToClipboardMock).toHaveBeenCalledWith("Second answer");
     expect(harness.notifications.at(-1)).toEqual({
-      message: "Copied the last BTW answer to the clipboard.",
+      message: "Copied the last Side answer to the clipboard.",
       type: "info",
     });
     // Copying is read-only: the session survives and the hidden thread is intact.
     expect(record.session.dispose).not.toHaveBeenCalled();
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(2);
-    expect(getCustomEntries(harness.entries, "btw-thread-reset")).toHaveLength(0);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(2);
+    expect(getCustomEntries(harness.entries, "side-thread-reset")).toHaveLength(0);
   });
 
-  it("/btw:copy --all copies the formatted hidden thread", async () => {
+  it("/side:copy --all copies the formatted hidden thread", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
       .mockImplementationOnce(() => streamAnswer("Second answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
-    await harness.command("btw", "second question");
+    await harness.command("side", "first question");
+    await harness.command("side", "second question");
 
-    await harness.command("btw:copy", "--all");
+    await harness.command("side:copy", "--all");
 
     expect(copyToClipboardMock).toHaveBeenCalledWith(
       "User: first question\nAssistant: First answer\n\n---\n\nUser: second question\nAssistant: Second answer",
     );
     expect(harness.notifications.at(-1)).toEqual({
-      message: "Copied the BTW thread (2 exchanges) to the clipboard.",
+      message: "Copied the Side thread (2 exchanges) to the clipboard.",
       type: "info",
     });
   });
 
-  it("/btw:copy waits for a streaming turn before copying", async () => {
+  it("/side:copy waits for a streaming turn before copying", async () => {
     const harness = createHarness();
     const blocking = createBlockingSuccessStream("Pending answer");
     promptStreamMock.mockImplementationOnce(() => blocking.stream());
 
     await harness.runSessionStart();
-    const pendingTurn = harness.command("btw", "pending question");
+    const pendingTurn = harness.command("side", "pending question");
     await flushAsyncWork();
 
-    const copy = harness.command("btw:copy", "");
+    const copy = harness.command("side:copy", "");
     await flushAsyncWork();
 
     expect(copyToClipboardMock).not.toHaveBeenCalled();
@@ -4234,100 +4236,100 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(copyToClipboardMock).toHaveBeenCalledWith("Pending answer");
   });
 
-  it("/btw:copy warns when there is nothing to copy", async () => {
+  it("/side:copy warns when there is nothing to copy", async () => {
     const harness = createHarness();
     await harness.runSessionStart();
 
-    await harness.command("btw:copy", "");
+    await harness.command("side:copy", "");
     expect(copyToClipboardMock).not.toHaveBeenCalled();
     expect(harness.notifications.at(-1)).toEqual({
-      message: "No BTW answer to copy yet.",
+      message: "No Side answer to copy yet.",
       type: "warning",
     });
 
-    await harness.command("btw:copy", "--all");
+    await harness.command("side:copy", "--all");
     expect(copyToClipboardMock).not.toHaveBeenCalled();
     expect(harness.notifications.at(-1)).toEqual({
-      message: "No BTW thread to copy.",
+      message: "No Side thread to copy.",
       type: "warning",
     });
   });
 
-  it("/btw:copy reports clipboard failures without clearing the thread", async () => {
+  it("/side:copy reports clipboard failures without clearing the thread", async () => {
     const harness = createHarness();
     copyToClipboardMock.mockRejectedValue(new Error("no clipboard tool"));
     promptStreamMock.mockImplementation(() => streamAnswer("First answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
-    await harness.command("btw:copy", "");
+    await harness.command("side", "first question");
+    await harness.command("side:copy", "");
 
     expect(harness.notifications.at(-1)).toEqual({
       message: "Could not copy to the clipboard: no clipboard tool",
       type: "error",
     });
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
   });
 
-  it("/btw:compact compacts the active sub-session and keeps the hidden thread", async () => {
+  it("/side:compact compacts the active sub-session and keeps the hidden thread", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("First answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlay = harness.latestOverlayComponent();
     const record = subSessionRecords[0];
-    await harness.command("btw:compact", "keep the decisions");
+    await harness.command("side:compact", "keep the decisions");
 
     expect(record.session.compact).toHaveBeenCalledWith("keep the decisions");
     expect(record.session.dispose).not.toHaveBeenCalled();
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
-    expect(statusText(overlay)).toContain("Compacted the BTW session context. Hidden thread preserved.");
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
+    expect(statusText(overlay)).toContain("Compacted the Side session context. Hidden thread preserved.");
     expect(harness.notifications.at(-1)).toEqual({
-      message: "Compacted the BTW session context. Hidden thread preserved.",
+      message: "Compacted the Side session context. Hidden thread preserved.",
       type: "info",
     });
   });
 
-  it("/btw:compact without instructions passes undefined", async () => {
+  it("/side:compact without instructions passes undefined", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("First answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
-    await harness.command("btw:compact", "");
+    await harness.command("side", "first question");
+    await harness.command("side:compact", "");
 
     expect(subSessionRecords[0].session.compact.mock.calls[0][0]).toBeUndefined();
   });
 
-  it("/btw:compact warns when there is no BTW session or thread", async () => {
+  it("/side:compact warns when there is no Side session or thread", async () => {
     const harness = createHarness();
     await harness.runSessionStart();
 
-    await harness.command("btw:compact", "");
+    await harness.command("side:compact", "");
 
     expect(createAgentSessionMock).not.toHaveBeenCalled();
     expect(harness.notifications.at(-1)).toEqual({
-      message: "No BTW thread to compact.",
+      message: "No Side thread to compact.",
       type: "warning",
     });
   });
 
-  it("/btw:compact keeps the thread when compaction fails", async () => {
+  it("/side:compact keeps the thread when compaction fails", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("First answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
     const record = subSessionRecords[0];
     record.session.compact.mockRejectedValue(new Error("compaction exploded"));
 
-    await harness.command("btw:compact", "");
+    await harness.command("side:compact", "");
 
     expect(harness.notifications.at(-1)).toEqual({ message: "compaction exploded", type: "error" });
     expect(statusText(harness.latestOverlayComponent())).toContain("Compaction failed. Thread preserved.");
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
     expect(record.session.dispose).not.toHaveBeenCalled();
 
     // The failed compaction left `compacted` unset, so handoff still reads the child thread.
@@ -4336,7 +4338,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       makeAssistantMessage("session-only answer"),
     );
 
-    await harness.command("btw:inject", "");
+    await harness.command("side:inject", "");
 
     expect(harness.sentUserMessages).toHaveLength(1);
     expect(String(harness.sentUserMessages[0].content)).toContain(
@@ -4344,56 +4346,56 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     );
   });
 
-  it("/btw:compact warns when the thread is too small to compact", async () => {
+  it("/side:compact warns when the thread is too small to compact", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("First answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
     const record = subSessionRecords[0];
     record.session.compact.mockRejectedValueOnce(new Error("Nothing to compact (session too small)"));
 
-    await harness.command("btw:compact", "");
+    await harness.command("side:compact", "");
 
     expect(harness.notifications.at(-1)).toEqual({
-      message: "The BTW thread is too small to compact. Thread preserved.",
+      message: "The Side thread is too small to compact. Thread preserved.",
       type: "warning",
     });
     expect(statusText(harness.latestOverlayComponent())).toContain(
-      "The BTW thread is too small to compact. Thread preserved.",
+      "The Side thread is too small to compact. Thread preserved.",
     );
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
     expect(record.session.dispose).not.toHaveBeenCalled();
   });
 
-  it("/btw:compact warns when the thread is already compacted", async () => {
+  it("/side:compact warns when the thread is already compacted", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("First answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
     const record = subSessionRecords[0];
     record.session.compact.mockRejectedValueOnce(new Error("Already compacted"));
 
-    await harness.command("btw:compact", "");
+    await harness.command("side:compact", "");
 
     expect(harness.notifications.at(-1)).toEqual({
-      message: "This BTW thread is already compacted.",
+      message: "This Side thread is already compacted.",
       type: "warning",
     });
-    expect(statusText(harness.latestOverlayComponent())).toContain("This BTW thread is already compacted.");
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
+    expect(statusText(harness.latestOverlayComponent())).toContain("This Side thread is already compacted.");
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
     expect(record.session.dispose).not.toHaveBeenCalled();
   });
 
-  it("/btw:compact queues a new turn behind the in-flight compaction", async () => {
+  it("/side:compact queues a new turn behind the in-flight compaction", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
       .mockImplementationOnce(() => streamAnswer("Second answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlay = harness.latestOverlayComponent();
     const record = subSessionRecords[0];
@@ -4406,7 +4408,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       return { summary: "Compaction summary", firstKeptEntryId: "entry-1", tokensBefore: 24000 };
     });
 
-    const compacting = harness.command("btw:compact", "");
+    const compacting = harness.command("side:compact", "");
     await flushAsyncWork();
 
     overlay.input.onSubmit?.("second question");
@@ -4417,19 +4419,19 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
 
     releaseCompaction();
     await compacting;
-    await settleBtwTurn();
+    await settleSideTurn();
 
     expect(record.session.prompt).toHaveBeenCalledTimes(2);
     expect(record.session.prompt).toHaveBeenNthCalledWith(2, "second question", { source: "extension" });
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(2);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(2);
   });
 
-  it("/btw:compact warns instead of starting a second compaction", async () => {
+  it("/side:compact warns instead of starting a second compaction", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("First answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const record = subSessionRecords[0];
     let releaseCompaction!: () => void;
@@ -4441,10 +4443,10 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       return { summary: "Compaction summary", firstKeptEntryId: "entry-1", tokensBefore: 24000 };
     });
 
-    const compacting = harness.command("btw:compact", "");
+    const compacting = harness.command("side:compact", "");
     await flushAsyncWork();
 
-    await harness.command("btw:compact", "");
+    await harness.command("side:compact", "");
 
     expect(harness.notifications.at(-1)).toEqual({
       message: "A compaction is already running.",
@@ -4456,15 +4458,15 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     await compacting;
   });
 
-  it("/btw:inject waits for an in-flight compaction before handing off", async () => {
+  it("/side:inject waits for an in-flight compaction before handing off", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
       .mockImplementationOnce(() => streamAnswer("Second answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
-    await harness.command("btw", "second question");
+    await harness.command("side", "first question");
+    await harness.command("side", "second question");
 
     const record = subSessionRecords[0];
     let releaseCompaction!: () => void;
@@ -4484,10 +4486,10 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       return { summary: "Compaction summary", firstKeptEntryId: "entry-1", tokensBefore: 24000 };
     });
 
-    const compacting = harness.command("btw:compact", "");
+    const compacting = harness.command("side:compact", "");
     await flushAsyncWork();
 
-    const injecting = harness.command("btw:inject", "");
+    const injecting = harness.command("side:inject", "");
     await flushAsyncWork();
 
     // The handoff has to wait for the compaction, not read the half-rewritten context.
@@ -4502,20 +4504,20 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(harness.sentUserMessages[0].content).toContain("User: second question\nAssistant: Second answer");
   });
 
-  it("/btw:inject after compaction hands off the recorded exchanges, not the rewritten context", async () => {
+  it("/side:inject after compaction hands off the recorded exchanges, not the rewritten context", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
       .mockImplementationOnce(() => streamAnswer("Second answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
-    await harness.command("btw", "second question");
+    await harness.command("side", "first question");
+    await harness.command("side", "second question");
 
     // The mocked compaction replaces the child context with a summary plus the most recent
     // turn, so the seeded offset no longer lines up with the hidden thread.
-    await harness.command("btw:compact", "");
-    await harness.command("btw:inject", "");
+    await harness.command("side:compact", "");
+    await harness.command("side:inject", "");
 
     expect(harness.sentUserMessages).toHaveLength(1);
     expect(harness.sentUserMessages[0].content).toContain("User: first question\nAssistant: First answer");
@@ -4523,18 +4525,18 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(harness.sentUserMessages[0].content).not.toContain("Compaction summary");
   });
 
-  it("/btw:inject hands off the recorded exchanges after an automatic compaction", async () => {
+  it("/side:inject hands off the recorded exchanges after an automatic compaction", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
       .mockImplementationOnce(() => streamAnswer("Second answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
-    await harness.command("btw", "second question");
+    await harness.command("side", "first question");
+    await harness.command("side", "second question");
 
     const record = subSessionRecords[0];
-    // pi's automatic compaction rewrites the child context without going through /btw:compact.
+    // pi's automatic compaction rewrites the child context without going through /side:compact.
     await record.session.compact();
     record.emit({
       type: "compaction_end",
@@ -4544,7 +4546,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       willRetry: false,
     });
 
-    await harness.command("btw:inject", "");
+    await harness.command("side:inject", "");
 
     expect(harness.sentUserMessages).toHaveLength(1);
     expect(harness.sentUserMessages[0].content).toContain("User: first question\nAssistant: First answer");
@@ -4552,12 +4554,12 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(harness.sentUserMessages[0].content).not.toContain("Compaction summary");
   });
 
-  it("/btw:inject keeps reading the child thread when compaction_end carries no result", async () => {
+  it("/side:inject keeps reading the child thread when compaction_end carries no result", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("First answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const record = subSessionRecords[0];
     record.session.state.messages.push(
@@ -4574,7 +4576,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       willRetry: false,
     });
 
-    await harness.command("btw:inject", "");
+    await harness.command("side:inject", "");
 
     expect(harness.sentUserMessages).toHaveLength(1);
     expect(String(harness.sentUserMessages[0].content)).toContain(
@@ -4582,12 +4584,12 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     );
   });
 
-  it("/btw:inject keeps reading the child thread when compaction_end was aborted", async () => {
+  it("/side:inject keeps reading the child thread when compaction_end was aborted", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("First answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const record = subSessionRecords[0];
     record.session.state.messages.push(
@@ -4603,7 +4605,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       willRetry: false,
     });
 
-    await harness.command("btw:inject", "");
+    await harness.command("side:inject", "");
 
     expect(harness.sentUserMessages).toHaveLength(1);
     expect(String(harness.sentUserMessages[0].content)).toContain(
@@ -4611,7 +4613,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     );
   });
 
-  it("/btw:compact then a follow-up turn still hands off every exchange", async () => {
+  it("/side:compact then a follow-up turn still hands off every exchange", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
@@ -4619,11 +4621,11 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       .mockImplementationOnce(() => streamAnswer("Third answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
-    await harness.command("btw", "second question");
-    await harness.command("btw:compact", "");
-    await harness.command("btw", "third question");
-    await harness.command("btw:inject", "");
+    await harness.command("side", "first question");
+    await harness.command("side", "second question");
+    await harness.command("side:compact", "");
+    await harness.command("side", "third question");
+    await harness.command("side:inject", "");
 
     const record = subSessionRecords[0];
     expect(record.session.prompt).toHaveBeenCalledTimes(3);
@@ -4636,7 +4638,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(content).not.toContain("Compaction summary");
   });
 
-  it("/btw:summarize success summarizes the active sub-session thread, disposes it, dismisses the overlay, and reopens fresh", async () => {
+  it("/side:summarize success summarizes the active sub-session thread, disposes it, dismisses the overlay, and reopens fresh", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
@@ -4648,7 +4650,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       });
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlayHandle = harness.overlayHandles.at(-1);
     const record = subSessionRecords[0];
@@ -4663,7 +4665,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       makeAssistantMessage("Second answer"),
     );
 
-    await harness.command("btw:summarize", "Hand this to the main agent.");
+    await harness.command("side:summarize", "Hand this to the main agent.");
 
     expect(createAgentSessionMock).toHaveBeenCalledTimes(2);
     const summaryRecord = subSessionRecords[1];
@@ -4677,21 +4679,21 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       content: "Here is a summary of a side conversation I had. Hand this to the main agent.\n\nShort summary",
       options: undefined,
     });
-    expect(getCustomEntries(harness.entries, "btw-thread-reset")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-reset")).toHaveLength(1);
     expect(record.session.dispose).toHaveBeenCalledTimes(1);
     expect(summaryRecord.session.dispose).toHaveBeenCalledTimes(1);
     expect(overlayHandle?.hideCalls).toBe(1);
     expect(harness.notifications.at(-1)).toEqual({
-      message: "Injected BTW summary (2 exchanges).",
+      message: "Injected Side summary (2 exchanges).",
       type: "info",
     });
 
-    await harness.command("btw", "");
+    await harness.command("side", "");
     const reopened = harness.latestOverlayComponent();
-    expect(transcriptText(reopened)).toContain("No BTW thread yet. Ask a side question to start one.");
+    expect(transcriptText(reopened)).toContain("No Side thread yet. Ask a side question to start one.");
   });
 
-  it("summarize failure preserves BTW thread state and keeps the overlay recoverable", async () => {
+  it("summarize failure preserves Side thread state and keeps the overlay recoverable", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
@@ -4707,14 +4709,14 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       });
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlayHandle = harness.overlayHandles.at(-1);
-    await harness.command("btw:summarize", "retry later");
+    await harness.command("side:summarize", "retry later");
 
     expect(harness.sentUserMessages).toHaveLength(0);
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
-    expect(getCustomEntries(harness.entries, "btw-thread-reset")).toHaveLength(0);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-reset")).toHaveLength(0);
     expect(overlayHandle?.isHidden()).toBe(false);
     expect(subSessionRecords[1]?.session.dispose).toHaveBeenCalledTimes(1);
 
@@ -4729,20 +4731,20 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     });
   });
 
-  it("in-modal /btw:new reuses command semantics by resetting the thread and reopening contextual mode", async () => {
+  it("in-modal /side:new reuses command semantics by resetting the thread and reopening contextual mode", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
       .mockImplementationOnce(() => streamAnswer("Replacement answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlay = harness.latestOverlayComponent();
-    overlay.input.onSubmit?.("/btw:new replacement question");
+    overlay.input.onSubmit?.("/side:new replacement question");
     await flushAsyncWork();
 
-    const resets = getCustomEntries(harness.entries, "btw-thread-reset");
+    const resets = getCustomEntries(harness.entries, "side-thread-reset");
     expect(resets).toHaveLength(1);
     expect(resets.at(-1)?.data).toMatchObject({ mode: "contextual" });
 
@@ -4751,10 +4753,10 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(transcript).not.toContain("First answer");
     expect(transcript).toContain("You  replacement question");
     expect(transcript).toContain("Replacement answer");
-    expect(modeText(overlay)).toContain("BTW");
+    expect(modeText(overlay)).toContain("Side");
   });
 
-  it("in-modal /btw:tangent reuses command semantics by switching modes and dropping inherited main-session context", async () => {
+  it("in-modal /side:tangent reuses command semantics by switching modes and dropping inherited main-session context", async () => {
     const mainRegularUser = {
       type: "message",
       role: "user",
@@ -4764,13 +4766,13 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     const harness = createHarness([mainRegularUser]);
 
     await harness.runSessionStart();
-    await harness.command("btw", "contextual start");
+    await harness.command("side", "contextual start");
 
     const overlay = harness.latestOverlayComponent();
-    overlay.input.onSubmit?.("/btw:tangent tangent start");
+    overlay.input.onSubmit?.("/side:tangent tangent start");
     await flushAsyncWork();
 
-    const resets = getCustomEntries(harness.entries, "btw-thread-reset");
+    const resets = getCustomEntries(harness.entries, "side-thread-reset");
     expect(resets).toHaveLength(1);
     expect(resets.at(-1)?.data).toMatchObject({ mode: "tangent" });
 
@@ -4787,19 +4789,19 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(transcript).toContain("You  tangent start");
     expect(transcript).toContain("default:tangent start");
     expect(transcript).not.toContain("You  contextual start");
-    expect(modeText(overlay)).toContain("BTW tangent");
+    expect(modeText(overlay)).toContain("Side tangent");
   });
 
-  it("in-modal /btw:inject reuses command semantics by handing off to the main session and dismissing the overlay", async () => {
+  it("in-modal /side:inject reuses command semantics by handing off to the main session and dismissing the overlay", async () => {
     const harness = createHarness();
     promptStreamMock.mockImplementation(() => streamAnswer("First answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlay = harness.latestOverlayComponent();
     const overlayHandle = harness.overlayHandles.at(-1);
-    overlay.input.onSubmit?.("/btw:inject Use this in the main run.");
+    overlay.input.onSubmit?.("/side:inject Use this in the main run.");
     await flushAsyncWork();
 
     expect(harness.sentUserMessages).toHaveLength(1);
@@ -4807,23 +4809,23 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       content: "Here is a side conversation I had. Use this in the main run.\n\nUser: first question\nAssistant: First answer",
       options: undefined,
     });
-    expect(getCustomEntries(harness.entries, "btw-thread-reset")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-reset")).toHaveLength(1);
     expect(overlayHandle?.hideCalls).toBe(1);
   });
 
-  it("routes non-BTW slash input in the modal through the BTW sub-session prompt without fallback warnings", async () => {
+  it("routes non-Side slash input in the modal through the Side sub-session prompt without fallback warnings", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
       .mockImplementationOnce(() => streamAnswer("Slash answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlay = harness.latestOverlayComponent();
     const record = subSessionRecords[0];
     const sentUserMessagesBefore = harness.sentUserMessages.length;
-    const resetCountBefore = getCustomEntries(harness.entries, "btw-thread-reset").length;
+    const resetCountBefore = getCustomEntries(harness.entries, "side-thread-reset").length;
 
     overlay.input.onSubmit?.("/plan do something else");
     await flushAsyncWork();
@@ -4835,15 +4837,15 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     );
     expect(promptStreamMock.mock.calls).toHaveLength(2);
     expect(harness.sentUserMessages).toHaveLength(sentUserMessagesBefore);
-    expect(getCustomEntries(harness.entries, "btw-thread-reset")).toHaveLength(resetCountBefore);
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(2);
-    expect(harness.notifications.some((entry) => entry.message.includes("Unsupported slash input in BTW"))).toBe(false);
+    expect(getCustomEntries(harness.entries, "side-thread-reset")).toHaveLength(resetCountBefore);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(2);
+    expect(harness.notifications.some((entry) => entry.message.includes("Unsupported slash input in Side"))).toBe(false);
     expect(statusText(overlay)).toContain("Ready for a follow-up");
     expect(transcriptText(overlay)).toContain("You  /plan do something else");
     expect(transcriptText(overlay)).toContain("Slash answer");
   });
 
-  it("preserves the BTW thread and recoverability when routed slash input fails", async () => {
+  it("preserves the Side thread and recoverability when routed slash input fails", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
@@ -4859,7 +4861,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       });
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlay = harness.latestOverlayComponent();
     const record = subSessionRecords[0];
@@ -4867,8 +4869,8 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     await flushAsyncWork();
 
     expect(record.session.prompt).toHaveBeenLastCalledWith("/plan fail loudly", { source: "extension" });
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(1);
-    expect(getCustomEntries(harness.entries, "btw-thread-reset")).toHaveLength(0);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(1);
+    expect(getCustomEntries(harness.entries, "side-thread-reset")).toHaveLength(0);
     expect(harness.sentUserMessages).toHaveLength(0);
     expect(statusText(overlay)).toContain("Request failed. Thread preserved for retry or follow-up.");
     expect(transcriptText(overlay)).toContain("You  first question");
@@ -4881,14 +4883,14 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     });
   });
 
-  it("ordinary BTW follow-up submit and Escape dismissal do not send content to the main session", async () => {
+  it("ordinary Side follow-up submit and Escape dismissal do not send content to the main session", async () => {
     const harness = createHarness();
     promptStreamMock
       .mockImplementationOnce(() => streamAnswer("First answer"))
       .mockImplementationOnce(() => streamAnswer("Second answer"));
 
     await harness.runSessionStart();
-    await harness.command("btw", "first question");
+    await harness.command("side", "first question");
 
     const overlay = harness.latestOverlayComponent();
     overlay.input.onSubmit?.("follow-up question");
@@ -4897,17 +4899,17 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     await flushAsyncWork();
 
     expect(harness.sentUserMessages).toHaveLength(0);
-    expect(getCustomEntries(harness.entries, "btw-thread-entry")).toHaveLength(2);
+    expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(2);
     expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(1);
   });
 
-  it("context filtering excludes BTW notes from main-session context while leaving non-BTW messages intact", async () => {
+  it("context filtering excludes Side notes from main-session context while leaving non-Side messages intact", async () => {
     const harness = createHarness();
     const user = { role: "user", content: [{ type: "text", text: "keep me" }] };
     const assistant = { role: "assistant", content: [{ type: "text", text: "keep assistant" }] };
     // Read-only messages (package.json `pi.messages`): the handler gets the conversation's own
     // objects, so it must return them untouched rather than edit or copy them.
-    const messages = [user, { role: "custom", customType: "btw-note", content: "drop me" }, assistant];
+    const messages = [user, { role: "custom", customType: "side-note", content: "drop me" }, assistant];
     for (const message of messages) {
       for (const block of Array.isArray(message.content) ? message.content : []) Object.freeze(block);
       Object.freeze(message.content);
@@ -4924,7 +4926,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
   it("keeps every overlay line within the supplied width when the draft is longer than the terminal", async () => {
     const harness = createHarness();
     await harness.runSessionStart();
-    await harness.command("btw", "");
+    await harness.command("side", "");
     const overlay = harness.latestOverlayComponent();
 
     overlay.setDraft("x".repeat(200));
@@ -4958,8 +4960,8 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
 
     for (const [rows, windowRows, fullRows] of DIALOG_ROWS) {
       it(`sizes the dialog to ${windowRows} window / ${fullRows} full rows on a ${rows}-row terminal`, () => {
-        expect(getBtwDialogRows("window", rows)).toBe(windowRows);
-        expect(getBtwDialogRows("full", rows)).toBe(fullRows);
+        expect(getSideDialogRows("window", rows)).toBe(windowRows);
+        expect(getSideDialogRows("full", rows)).toBe(fullRows);
       });
     }
 
@@ -4968,7 +4970,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
         // 100% maxHeight resolves to rows - 1 under Pi's 1-row top margin; under 11 rows
         // nothing fits the frame, so the scan starts there.
         for (let rows = 11; rows <= 140; rows++) {
-          expect(getBtwDialogRows(mode, rows), `${mode} at ${rows} rows`).toBeLessThanOrEqual(rows - 1);
+          expect(getSideDialogRows(mode, rows), `${mode} at ${rows} rows`).toBeLessThanOrEqual(rows - 1);
         }
       });
     }
@@ -4976,7 +4978,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     it("reads the live TUI terminal rather than process.stdout", async () => {
       const harness = createHarness();
       await harness.runSessionStart();
-      await harness.command("btw", "");
+      await harness.command("side", "");
       const overlay = harness.latestOverlayComponent();
 
       // The suite pins process.stdout.rows at 40; a terminal claiming 24 rows has to win, since
@@ -4984,28 +4986,28 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       Object.defineProperty(overlay.tui.terminal, "rows", { value: 24, configurable: true });
       const lines = overlay.render(80) as string[];
 
-      expect(getBtwDialogRows("window", 24)).not.toBe(getBtwDialogRows("window", BTW_TEST_TERMINAL_ROWS));
-      expect(lines).toHaveLength(getBtwDialogRows("window", 24));
+      expect(getSideDialogRows("window", 24)).not.toBe(getSideDialogRows("window", SIDE_TEST_TERMINAL_ROWS));
+      expect(lines).toHaveLength(getSideDialogRows("window", 24));
     });
 
     it("falls back to a 30-row terminal when no usable size is reported", () => {
-      expect(getBtwDialogRows("window")).toBe(getBtwDialogRows("window", 30));
-      expect(getBtwDialogRows("full", Number.NaN)).toBe(getBtwDialogRows("full", 30));
-      expect(getBtwDialogRows("full", 0)).toBe(getBtwDialogRows("full", 30));
+      expect(getSideDialogRows("window")).toBe(getSideDialogRows("window", 30));
+      expect(getSideDialogRows("full", Number.NaN)).toBe(getSideDialogRows("full", 30));
+      expect(getSideDialogRows("full", 0)).toBe(getSideDialogRows("full", 30));
     });
 
     it("falls back to process.stdout rows when the TUI terminal reports none", async () => {
       const harness = createHarness();
       await harness.runSessionStart();
-      await harness.command("btw", "");
+      await harness.command("side", "");
       const overlay = harness.latestOverlayComponent();
 
       // The pinned stdout rows take over only when the live terminal has no row count of its own.
       Object.defineProperty(overlay.tui.terminal, "rows", { value: undefined, configurable: true });
       const lines = overlay.render(80) as string[];
 
-      expect(getBtwDialogRows("window", BTW_TEST_TERMINAL_ROWS)).not.toBe(getBtwDialogRows("window", 30));
-      expect(lines).toHaveLength(getBtwDialogRows("window", BTW_TEST_TERMINAL_ROWS));
+      expect(getSideDialogRows("window", SIDE_TEST_TERMINAL_ROWS)).not.toBe(getSideDialogRows("window", 30));
+      expect(lines).toHaveLength(getSideDialogRows("window", SIDE_TEST_TERMINAL_ROWS));
     });
 
     for (const [rows, windowRows, fullRows] of DIALOG_ROWS) {
@@ -5016,7 +5018,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
         setTerminalRows(rows);
         const harness = createHarness();
         await harness.runSessionStart();
-        await harness.command("btw", "");
+        await harness.command("side", "");
 
         const overlay = harness.latestOverlayComponent();
         const windowLines = overlay.render(80) as string[];
@@ -5033,29 +5035,29 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
 });
 
 describe("configured shortcut bindings end to end", () => {
-  beforeEach(resetBtwRuntimeMocks);
+  beforeEach(resetSideRuntimeMocks);
   // Bindings resolve once at module load, so a configured list needs its own module instance:
   // resetModules() drops the shared import and the dynamic import re-reads the variables.
   async function importConfiguredExtension(env: { focus?: string; width?: string; height?: string }) {
     const saved = {
-      focus: process.env.PI_BTW_FOCUS_KEYS,
-      width: process.env.PI_BTW_WIDTH_KEYS,
-      height: process.env.PI_BTW_HEIGHT_KEYS,
+      focus: process.env.PI_SIDE_FOCUS_KEYS,
+      width: process.env.PI_SIDE_WIDTH_KEYS,
+      height: process.env.PI_SIDE_HEIGHT_KEYS,
     };
     const apply = (name: string, value: string | undefined) => {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     };
-    apply("PI_BTW_FOCUS_KEYS", env.focus);
-    apply("PI_BTW_WIDTH_KEYS", env.width);
-    apply("PI_BTW_HEIGHT_KEYS", env.height);
+    apply("PI_SIDE_FOCUS_KEYS", env.focus);
+    apply("PI_SIDE_WIDTH_KEYS", env.width);
+    apply("PI_SIDE_HEIGHT_KEYS", env.height);
     vi.resetModules();
     try {
-      return await import("../extensions/btw");
+      return await import("../extensions/side");
     } finally {
-      apply("PI_BTW_FOCUS_KEYS", saved.focus);
-      apply("PI_BTW_WIDTH_KEYS", saved.width);
-      apply("PI_BTW_HEIGHT_KEYS", saved.height);
+      apply("PI_SIDE_FOCUS_KEYS", saved.focus);
+      apply("PI_SIDE_WIDTH_KEYS", saved.width);
+      apply("PI_SIDE_HEIGHT_KEYS", saved.height);
     }
   }
 
@@ -5071,7 +5073,7 @@ describe("configured shortcut bindings end to end", () => {
       );
 
       await harness.runSessionStart();
-      await harness.command("btw", "overlay question");
+      await harness.command("side", "overlay question");
       expect(harness.overlays.at(-1)?.factoryOptions?.overlayOptions).toMatchObject({ width: "78%" });
 
       await harness.shortcut("alt+x");
@@ -5098,7 +5100,7 @@ describe("configured shortcut bindings end to end", () => {
       expect([...harness.shortcuts.keys()].sort()).toEqual(["alt+g", "alt+w", "alt+h"].sort());
 
       await harness.runSessionStart();
-      await harness.command("btw", "overlay question");
+      await harness.command("side", "overlay question");
       const overlay = harness.latestOverlayComponent();
       const handle = harness.overlayHandles.at(-1);
       overlay.refresh();
@@ -5124,7 +5126,7 @@ describe("configured shortcut bindings end to end", () => {
       expect([...harness.shortcuts.keys()].sort()).toEqual(["alt+/", "super+/", "ctrl+alt+w", "alt+w", "ctrl+y", "alt+j"].sort());
 
       await harness.runSessionStart();
-      await harness.command("btw", "overlay question");
+      await harness.command("side", "overlay question");
       const overlay = harness.latestOverlayComponent();
       overlay.refresh();
       expect(hintsText(overlay)).toBe("Esc · ↑↓ scroll · Alt+/ focus · Alt+w width · Ctrl+y height");
@@ -5151,11 +5153,11 @@ describe("configured shortcut bindings end to end", () => {
       const harness = createHarness([], { extension: mod.default });
       expect([...harness.shortcuts.keys()].sort()).toEqual(["alt+w", "alt+h"].sort());
       expect(warn).toHaveBeenCalledWith(
-        "pi-btw: PI_BTW_FOCUS_KEYS: skipped escape; a base key needs ctrl, alt, or super unless it is an F-key, and shift alone does not count.",
+        "pi-sidechat: PI_SIDE_FOCUS_KEYS: skipped escape; a base key needs ctrl, alt, or super unless it is an F-key, and shift alone does not count.",
       );
 
       await harness.runSessionStart();
-      await harness.command("btw", "overlay question");
+      await harness.command("side", "overlay question");
       const overlay = harness.latestOverlayComponent();
       const handle = harness.overlayHandles.at(-1);
       overlay.refresh();
@@ -5177,7 +5179,7 @@ describe("Pi SessionManager context integration", () => {
       createExtensionRuntime,
       SessionManager: ActualSessionManager,
     } = await vi.importActual<typeof import("@earendil-works/pi-coding-agent")>("@earendil-works/pi-coding-agent");
-    const agentDir = await mkdtemp(join(tmpdir(), "pi-btw-agent-test-"));
+    const agentDir = await mkdtemp(join(tmpdir(), "pi-sidechat-agent-test-"));
     const sessionManager = ActualSessionManager.inMemory(process.cwd());
     const seedMessage = {
       role: "user" as const,

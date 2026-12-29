@@ -17,7 +17,7 @@ function cursorPosition(lines: readonly string[]) {
 
 pinTerminalRows(30);
 
-describe("BTW IME cursor positioning", () => {
+describe("Side IME cursor positioning", () => {
   const cases = (["window", "full"] as const).flatMap((mode) =>
     [24, 40, 80].flatMap((width) => ["", "中文，abc🙂e\u0301", "中文🙂abcdef".repeat(20)].map((draft) => ({ mode, width, draft }))));
 

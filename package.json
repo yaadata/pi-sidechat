@@ -1,17 +1,17 @@
 {
-  "name": "pi-btw",
+  "name": "pi-sidechat",
   "version": "0.11.1",
-  "description": "A pi extension for parallel side conversations with /btw",
+  "description": "A pi extension for parallel side conversations with /side",
   "type": "module",
   "license": "MIT",
   "author": "Dan Bachelder",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dbachelder/pi-btw.git"
+    "url": "git+https://github.com/yaadata/pi-sidechat.git"
   },
-  "homepage": "https://github.com/dbachelder/pi-btw#readme",
+  "homepage": "https://github.com/yaadata/pi-sidechat#readme",
   "bugs": {
-    "url": "https://github.com/dbachelder/pi-btw/issues"
+    "url": "https://github.com/yaadata/pi-sidechat/issues"
   },
   "keywords": [
     "pi-package",
@@ -36,12 +36,12 @@
   },
   "pi": {
     "extensions": [
-      "./extensions/btw.ts"
+      "./extensions/side.ts"
     ],
     "skills": [
       "./skills"
     ],
-    "image": "https://raw.githubusercontent.com/dbachelder/pi-btw/main/docs/btw-overlay.png",
+    "image": "https://raw.githubusercontent.com/yaadata/pi-sidechat/main/docs/side-overlay.png",
     "messages": "read-only"
   },
   "peerDependencies": {

@@ -47,7 +47,7 @@ type SshApi = {
   }): Promise<{ adapter: Adapter; workspace: Workspace }>;
 };
 
-export type BtwSshWorkspace = {
+export type SideSshWorkspace = {
   label: string;
   identity: string;
   tools: ToolDefinition[];
@@ -90,11 +90,11 @@ async function displayFileErrors<T extends AgentToolResult<unknown>>(
   }
 }
 
-export async function createBtwSshWorkspace(
+export async function createSideSshWorkspace(
   pi: ExtensionAPI,
   ctx: ExtensionCommandContext,
   readonly: boolean,
-): Promise<BtwSshWorkspace> {
+): Promise<SideSshWorkspace> {
   const source = pi.getAllTools().find((tool) => tool.name === "read")?.sourceInfo.path;
   if (!source || source.startsWith("<")) {
     throw new Error('workspace: "ssh" requires the parent pi-ssh-remote extension (0.6.2 or newer).');
@@ -115,7 +115,7 @@ export async function createBtwSshWorkspace(
   const assertCurrent = () => {
     const current = getState();
     if (disposed || unavailable || current?.mode !== "remote" || JSON.stringify(current.session) !== signature) {
-      throw new Error(`${unavailable ?? "Parent SSH workspace changed."} Run /btw:clear before continuing.`);
+      throw new Error(`${unavailable ?? "Parent SSH workspace changed."} Run /side:clear before continuing.`);
     }
   };
   const unsubscribe = pi.events.on("ssh-remote:environment", () => {
@@ -140,7 +140,7 @@ export async function createBtwSshWorkspace(
       localPlatform: process.platform, preference: state.remoteShell,
       expectedPlatform: state.remotePlatform, expectedShell: state.remoteShell, requestedCwd: state.remoteCwd,
     });
-    removeDisconnectListener = client.onDisconnect?.((error) => { unavailable = `BTW SSH disconnected: ${error.message}`; });
+    removeDisconnectListener = client.onDisconnect?.((error) => { unavailable = `Side SSH disconnected: ${error.message}`; });
     assertCurrent();
     const cwd = adapter.toToolPath(workspace.cwd, workspace);
     const filePath = (path: string) => adapter.toToolPath(path, workspace);
@@ -249,6 +249,6 @@ export async function createBtwSshWorkspace(
     return { label: `SSH ${state.target}${state.port ? `:${state.port}` : ""}:${workspace.cwd}`, identity: `ssh:${signature}`, tools, assertCurrent, dispose };
   } catch (error) {
     await dispose();
-    throw new Error(`Could not connect BTW SSH workspace: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`Could not connect Side SSH workspace: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
