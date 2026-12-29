@@ -147,9 +147,9 @@ describe("Side SSH workspace backend", () => {
     if (change === "event") for (const listener of listeners) listener({ status: "started" });
     if (change === "disconnect") backend.disconnect(new Error("connection reset"));
     const before = backend.calls.length;
-    await expect(execute(workspace, "write", { path: "notes.txt", content: "must not write" })).rejects.toThrow("/side:clear");
+    await expect(execute(workspace, "write", { path: "notes.txt", content: "must not write" })).rejects.toThrow("/side:quit");
     expect(backend.calls).toHaveLength(before);
-    expect(() => workspace.assertCurrent()).toThrow("/side:clear");
+    expect(() => workspace.assertCurrent()).toThrow("/side:quit");
   });
 
   it("rejects missing parent SSH state rather than returning local tools", async () => {

@@ -1,6 +1,11 @@
 import { Key, type KeyId } from "@earendil-works/pi-tui";
 
-export type SideShortcutBindings = { focus: readonly KeyId[]; width: readonly KeyId[]; height: readonly KeyId[] };
+export type SideShortcutBindings = {
+  toggle: readonly KeyId[];
+  width: readonly KeyId[];
+  height: readonly KeyId[];
+  quit: readonly KeyId[];
+};
 export type SideShortcutAction = keyof SideShortcutBindings;
 
 export type SideShortcutToggleSpec = {
@@ -13,9 +18,10 @@ export type SideShortcutToggleSpec = {
 
 /** Toggles in conflict-priority order: a later toggle drops a key an earlier one already owns. */
 export const SIDE_SHORTCUT_TOGGLES: readonly SideShortcutToggleSpec[] = [
-  { action: "focus", envName: "PI_SIDE_FOCUS_KEYS", defaults: [Key.alt("/"), Key.super("/"), Key.ctrlAlt("w")], label: "focus" },
+  { action: "toggle", envName: "PI_SIDE_TOGGLE_KEYS", defaults: [Key.alt("/"), Key.super("/"), Key.ctrlAlt("w")], label: "toggle" },
   { action: "width", envName: "PI_SIDE_WIDTH_KEYS", defaults: [Key.alt("w")], label: "width" },
   { action: "height", envName: "PI_SIDE_HEIGHT_KEYS", defaults: [Key.alt("h")], label: "height" },
+  { action: "quit", envName: "PI_SIDE_QUIT_KEYS", defaults: [Key.ctrl("c")], label: "quit" },
 ];
 
 const SIDE_SHORTCUT_MODIFIERS = new Set(["ctrl", "shift", "alt", "super"]);
@@ -97,7 +103,7 @@ export function resolveSideShortcutBindings(
   env: NodeJS.ProcessEnv = process.env,
   configShortcuts: Partial<Record<SideShortcutAction, string | readonly string[]>> = {},
 ): SideShortcutBindings {
-  const bindings: SideShortcutBindings = { focus: [], width: [], height: [] };
+  const bindings: SideShortcutBindings = { toggle: [], width: [], height: [], quit: [] };
   // Canonical keys claimed by a toggle that came earlier in SIDE_SHORTCUT_TOGGLES.
   const claimed = new Map<string, SideShortcutAction>();
 

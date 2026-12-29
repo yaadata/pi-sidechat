@@ -69,7 +69,7 @@ describe("Side composer completion with real Pi input", () => {
 
   it("preserves exact-command submission and passes unknown slash input through", () => {
     const { overlay, submit } = fixture();
-    for (const value of ["/side", "/side:clear", "/help", "a /side: prefix", "/side:model provider model"]) {
+    for (const value of ["/side", "/side:quit", "/help", "a /side: prefix", "/side:model provider model"]) {
       overlay.setDraft(value);
       overlay.handleInput("\r");
       expect(submit).toHaveBeenLastCalledWith(value);

@@ -143,8 +143,8 @@ describe("Side extension config", () => {
   it("reads global shortcuts synchronously and warns without throwing on invalid config", async () => {
     const options = await fixture();
     expect(readGlobalSideShortcutsSync(options.agentDir)).toEqual({});
-    await write(join(options.agentDir, "sidechat.json"), '{"shortcuts":{"focus":["ctrl+g","alt+g"],"width":""}}');
-    expect(readGlobalSideShortcutsSync(options.agentDir)).toEqual({ focus: ["ctrl+g", "alt+g"], width: "" });
+    await write(join(options.agentDir, "sidechat.json"), '{"shortcuts":{"toggle":["ctrl+g","alt+g"],"width":""}}');
+    expect(readGlobalSideShortcutsSync(options.agentDir)).toEqual({ toggle: ["ctrl+g", "alt+g"], width: "" });
 
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {

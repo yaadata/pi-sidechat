@@ -78,7 +78,7 @@ function threadWithThinkingAboveBottom(filler: number): any[] {
 
 /**
  * One-turn thread with a single thinking block. Replacing one of these with
- * another models /side:new / side:clear: ids restart, so the new thread reuses the
+ * another models /side:new / side:quit: ids restart, so the new thread reuses the
  * id of the block that was clicked. Thinking renders visible, so a per-entry
  * click is a collapse override.
  */

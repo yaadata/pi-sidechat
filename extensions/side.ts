@@ -48,7 +48,6 @@ import {
 import { readGlobalSideShortcutsSync, readSideOverlayConfig, type SideOverlayLayoutMode } from "./side-config";
 import { loadSideExtensionResources, readSideExtensionSources, readSideProviderExtensionSources, readSideWorkspaceMode } from "./side-extension-tools";
 import {
-  SIDE_SHORTCUT_TOGGLES,
   buildSideShortcutHint,
   getSideShortcutToggleHint,
   resolveSideShortcutBindings,
@@ -61,7 +60,7 @@ export const SIDE_COMMANDS = [
   { name: "side:tangent", description: "Start or continue a contextless Side tangent in the focused Side modal." },
   { name: "side:ask", description: "Ask a read-only side question: inherits main-session context but exposes only read/grep/find/ls tools." },
   { name: "side:new", description: "Start a fresh Side thread with main-session context. Optionally ask the first question immediately." },
-  { name: "side:clear", description: "Dismiss the Side modal/widget and clear the current thread." },
+  { name: "side:quit", description: "Quit Sidechat, dismissing the modal and clearing the current thread." },
   { name: "side:copy", description: "Copy the last Side answer to the clipboard. Add --all to copy the whole thread." },
   { name: "side:compact", description: "Compact the Side sub-session context. Optionally pass instructions for the summary." },
   { name: "side:inject", description: "Inject the full Side thread into the main agent as a user message." },
@@ -215,6 +214,7 @@ type OverlayRuntime = {
   close?: () => void;
   finish?: () => void;
   setDraft?: (value: string) => void;
+  setMouseReporting?: (enabled: boolean) => void;
   closed?: boolean;
 };
 
@@ -308,7 +308,7 @@ const PROVIDER_OWNERSHIP_ERROR = /native session request receipt|provider owners
 
 export function explainProviderOwnershipError(message: string): string {
   return PROVIDER_OWNERSHIP_ERROR.test(message)
-    ? `${message}\nSide needs this model's provider extension loaded in its own session. Add it to "providerExtensions" in sidechat.json (for example {"providerExtensions": ["npm:pi-cursor-sdk"]}), then run /side:clear.`
+    ? `${message}\nSide needs this model's provider extension loaded in its own session. Add it to "providerExtensions" in sidechat.json (for example {"providerExtensions": ["npm:pi-cursor-sdk"]}), then run /side:quit.`
     : message;
 }
 
@@ -1497,12 +1497,12 @@ const SIDE_COLLAPSE_KEYS: ReadonlyArray<readonly [Keybinding, SideBlockKind]> = 
 
 function getOverlayTitle(mode: SideThreadMode): string {
   if (mode === "tangent") {
-    return "Side tangent";
+    return "Side Chat tangent";
   }
   if (mode === "readonly") {
-    return "Side ask · read-only";
+    return "Side Chat ask · read-only";
   }
-  return "Side";
+  return "Side Chat";
 }
 
 function buildTranscriptBadge(
@@ -1525,10 +1525,11 @@ export class SideOverlayComponent extends Container implements Focusable {
   private readonly getWorkspaceLabel: () => string;
   private readonly getHideThinkingBlock: () => boolean;
   private readonly onSubmitCallback: (value: string) => void;
-  private readonly onDismissCallback: () => void;
-  private readonly onUnfocusCallback: () => void;
+  private readonly onToggleCallback: () => void;
   private readonly onToggleWidthCallback: () => void;
   private readonly onToggleHeightCallback: () => void;
+  private readonly onQuitCallback: () => void;
+  private mouseReportingEnabled = false;
   private readonly tui: TUI;
   private readonly theme: ExtensionContext["ui"]["theme"];
   private readonly markdownTheme: MarkdownTheme;
@@ -1584,13 +1585,13 @@ export class SideOverlayComponent extends Container implements Focusable {
     getMode: () => SideThreadMode,
     getWidthMode: () => SideOverlayLayoutMode,
     onSubmit: (value: string) => void,
-    onDismiss: () => void,
-    onUnfocus: () => void,
+    onToggle: () => void,
     onToggleWidth: () => void,
     getWorkspaceLabel: () => string = () => "local",
     getHideThinkingBlock: () => boolean = () => false,
     getHeightMode: () => SideOverlayLayoutMode = () => "window",
     onToggleHeight: () => void = () => {},
+    onQuit: () => void = () => {},
   ) {
     super();
     this.tui = tui;
@@ -1609,10 +1610,10 @@ export class SideOverlayComponent extends Container implements Focusable {
     this.getWorkspaceLabel = getWorkspaceLabel;
     this.getHideThinkingBlock = getHideThinkingBlock;
     this.onSubmitCallback = onSubmit;
-    this.onDismissCallback = onDismiss;
-    this.onUnfocusCallback = onUnfocus;
+    this.onToggleCallback = onToggle;
     this.onToggleWidthCallback = onToggleWidth;
     this.onToggleHeightCallback = onToggleHeight;
+    this.onQuitCallback = onQuit;
 
     this.input = new Input();
     this.input.onSubmit = (value) => {
@@ -1620,9 +1621,7 @@ export class SideOverlayComponent extends Container implements Focusable {
       this.onSubmitCallback(value);
     };
 
-    if (this.managesMouseReporting) {
-      this.tui.terminal?.write?.("\x1b[?1000h\x1b[?1006h");
-    }
+    this.setMouseReporting(true);
 
     const originalHandleInput = this.input.handleInput.bind(this.input);
     this.handleRawInput = originalHandleInput;
@@ -1630,10 +1629,7 @@ export class SideOverlayComponent extends Container implements Focusable {
       if (keybindings.matches(data, "app.clear")) {
         if (this.input.getValue().length > 0) {
           this.setDraft("");
-          return;
         }
-
-        this.onDismissCallback();
         return;
       }
 
@@ -1761,10 +1757,16 @@ export class SideOverlayComponent extends Container implements Focusable {
     this.tui.requestRender();
   }
 
-  dispose(): void {
-    if (this.managesMouseReporting) {
-      this.tui.terminal?.write?.("\x1b[?1000l\x1b[?1006l");
+  setMouseReporting(enabled: boolean): void {
+    if (!this.managesMouseReporting || this.mouseReportingEnabled === enabled) {
+      return;
     }
+    this.mouseReportingEnabled = enabled;
+    this.tui.terminal?.write?.(enabled ? "\x1b[?1000h\x1b[?1006h" : "\x1b[?1000l\x1b[?1006l");
+  }
+
+  dispose(): void {
+    this.setMouseReporting(false);
   }
 
   // Fullscreen Pi dispatches normalized mouse input before handleInput.
@@ -1825,8 +1827,8 @@ export class SideOverlayComponent extends Container implements Focusable {
   }
 
   handleInput(data: string): void {
-    if (matchesSideShortcut(data, "focus")) {
-      this.onUnfocusCallback();
+    if (matchesSideShortcut(data, "toggle")) {
+      this.onToggleCallback();
       return;
     }
 
@@ -1837,6 +1839,15 @@ export class SideOverlayComponent extends Container implements Focusable {
 
     if (matchesSideShortcut(data, "height")) {
       this.onToggleHeightCallback();
+      return;
+    }
+
+    if (matchesSideShortcut(data, "quit")) {
+      if ((matchesKey(data, Key.ctrl("c")) || this.keybindings.matches(data, "app.clear")) && this.input.getValue().length > 0) {
+        this.setDraft("");
+        return;
+      }
+      this.onQuitCallback();
       return;
     }
 
@@ -1990,7 +2001,7 @@ export class SideOverlayComponent extends Container implements Focusable {
 
   private rebuildTranscriptLines(): void {
     const entries = this.readTranscriptEntries();
-    // side:clear / side:new / restoreThread swap the entries array and restart ids, so
+    // side:quit / side:new / restoreThread swap the entries array and restart ids, so
     // per-entry state and the hit-test snapshot must not carry onto a recycled id.
     if (this.lastTranscriptRef !== null && this.lastTranscriptRef !== entries) {
       this.resetFoldState();
@@ -2105,7 +2116,7 @@ export default function (pi: ExtensionAPI) {
     overlayRuntime = null;
   }
 
-  async function toggleOverlayFocus(ctx: ExtensionContext | ExtensionCommandContext): Promise<void> {
+  async function toggleOverlayVisibility(ctx: ExtensionContext | ExtensionCommandContext): Promise<void> {
     const handle = overlayRuntime?.handle;
     if (!handle) {
       if (canRenderSideOverlay(ctx)) {
@@ -2114,13 +2125,17 @@ export default function (pi: ExtensionAPI) {
       return;
     }
 
-    handle.setHidden(false);
-    if (handle.isFocused()) {
-      handle.unfocus();
-    } else {
+    if (handle.isHidden()) {
+      handle.setHidden(false);
       handle.focus();
+      overlayRuntime?.setMouseReporting?.(true);
+      overlayRuntime?.refresh?.();
+    } else {
+      handle.setHidden(true);
+      handle.unfocus();
+      overlayRuntime?.setMouseReporting?.(false);
+      overlayRuntime?.refresh?.();
     }
-    overlayRuntime?.refresh?.();
   }
 
   function focusOverlay(): void {
@@ -2131,6 +2146,7 @@ export default function (pi: ExtensionAPI) {
 
     handle.setHidden(false);
     handle.focus();
+    overlayRuntime?.setMouseReporting?.(true);
     overlayRuntime?.refresh?.();
   }
 
@@ -2163,13 +2179,8 @@ export default function (pi: ExtensionAPI) {
     // overlayOptions is resolved once at showOverlay time, so a width change
     // requires tearing down and re-opening the overlay. The close path persists
     // the draft into overlayDraft, and ensureOverlay restores it on reopen.
-    const wasFocused = overlayRuntime?.handle?.isFocused() ?? true;
     dismissOverlay();
     await ensureOverlay(ctx);
-    if (!wasFocused) {
-      overlayRuntime?.handle?.unfocus();
-      overlayRuntime?.refresh?.();
-    }
     // Blank when the width toggle has no key left: never name a key that cannot fire.
     const restoreHint = shortcutHint("width", "to restore the window.");
     const expandHint = shortcutHint("width", "switches to full-width for clean copy selection.");
@@ -2342,22 +2353,47 @@ export default function (pi: ExtensionAPI) {
    *   remains usable). A second dismiss closes the overlay, even while cancellation settles.
    * - idle: closes the overlay immediately.
    */
+  async function quitSidechat(ctx: ExtensionContext | ExtensionCommandContext): Promise<void> {
+    await resetThread(ctx);
+    dismissOverlay();
+    notify(ctx, "Quit Sidechat.", "info");
+  }
+
   function abortDismissHint(): string {
-    return `Run /side or press Ctrl+C to dismiss.${shortcutHint("focus", "to switch focus.")}`;
+    const parts = [
+      "Run /side to close",
+      getSideShortcutToggleHint("quit", "to quit", SIDE_SHORTCUT_BINDINGS),
+      getSideShortcutToggleHint("toggle", "to hide", SIDE_SHORTCUT_BINDINGS),
+    ].filter(Boolean);
+    return `${parts.join(" · ")}.`;
+  }
+
+  async function abortActiveTurn(): Promise<boolean> {
+    const sessionRuntime = activeSideSession;
+    if (!sessionRuntime?.session.isStreaming || sessionRuntime.abortPromise) {
+      return false;
+    }
+    const dismissHint = abortDismissHint();
+    setOverlayStatus(`⏹ Aborting. ${dismissHint}`);
+    await requestSideSessionAbort(sessionRuntime);
+    if (activeSideSession === sessionRuntime && overlayRuntime) {
+      setOverlayStatus(`⏹ Aborted. ${dismissHint}`);
+    }
+    return true;
   }
 
   async function dismissOrAbortOverlaySession(): Promise<void> {
-    const sessionRuntime = activeSideSession;
-    if (sessionRuntime?.session.isStreaming && !sessionRuntime.abortPromise) {
-      const dismissHint = abortDismissHint();
-      setOverlayStatus(`⏹ Aborting. ${dismissHint}`);
-      await requestSideSessionAbort(sessionRuntime);
-      if (activeSideSession === sessionRuntime && overlayRuntime) {
-        setOverlayStatus(`⏹ Aborted. ${dismissHint}`);
-      }
+    if (await abortActiveTurn()) {
       return;
     }
     await dismissOverlaySession();
+  }
+
+  async function quitOrAbortOverlaySession(ctx: ExtensionContext | ExtensionCommandContext): Promise<void> {
+    if (await abortActiveTurn()) {
+      return;
+    }
+    await quitSidechat(ctx);
   }
 
   async function resolveSideModel(
@@ -2538,7 +2574,7 @@ export default function (pi: ExtensionAPI) {
     const workspaceIdentity = workspace?.identity ?? `local:${ctx.cwd}`;
     if (pendingThread.some((entry) => (entry.workspaceIdentity ?? `local:${ctx.cwd}`) !== workspaceIdentity)) {
       await workspace?.dispose();
-      throw new Error("Side workspace differs from its saved thread. Run /side:clear before continuing.");
+      throw new Error("Side workspace differs from its saved thread. Run /side:quit before continuing.");
     }
     let childSession: AgentSession | undefined;
     const sessionOptions: CreateAgentSessionOptions = {
@@ -2700,11 +2736,7 @@ export default function (pi: ExtensionAPI) {
               void submitFromOverlay(ctx, value);
             },
             () => {
-              void dismissOrAbortOverlaySession();
-            },
-            () => {
-              overlayRuntime?.handle?.unfocus();
-              overlayRuntime?.refresh?.();
+              void toggleOverlayVisibility(ctx);
             },
             () => {
               void toggleOverlayWidth(ctx);
@@ -2713,12 +2745,18 @@ export default function (pi: ExtensionAPI) {
             () => readMainHideThinkingBlock(pi),
             () => overlayHeightMode,
             () => toggleOverlayHeight(ctx),
+            () => {
+              void quitOrAbortOverlaySession(ctx);
+            },
           );
 
           overlay.focused = runtime.handle?.isFocused() ?? true;
           overlay.setDraft(overlayDraft);
           runtime.setDraft = (value) => {
             overlay.setDraft(value);
+          };
+          runtime.setMouseReporting = (enabled) => {
+            overlay.setMouseReporting(enabled);
           };
           runtime.refresh = () => {
             overlay.focused = runtime.handle?.isFocused() ?? false;
@@ -2768,6 +2806,10 @@ export default function (pi: ExtensionAPI) {
           return true;
         }
         if (overlayRuntime?.handle) {
+          if (overlayRuntime.handle.isHidden()) {
+            focusOverlay();
+            return true;
+          }
           await dismissOrAbortOverlaySession();
           return true;
         }
@@ -2846,10 +2888,8 @@ export default function (pi: ExtensionAPI) {
       return true;
     }
 
-    if (name === "side:clear") {
-      await resetThread(ctx);
-      dismissOverlay();
-      notify(ctx, "Cleared Side thread.", "info");
+    if (name === "side:quit") {
+      await quitSidechat(ctx);
       return true;
     }
 
@@ -3570,37 +3610,14 @@ export default function (pi: ExtensionAPI) {
     dismissOverlay();
   });
 
-  // Registered with pi so a toggle still fires while the overlay is open but unfocused (or closed for focus).
-  const shortcutToggles: Record<SideShortcutAction, { description: string; run: (ctx: ExtensionContext) => void | Promise<void> }> = {
-    focus: {
-      description: "Open Side overlay or toggle its focus.",
-      run: (ctx) => toggleOverlayFocus(ctx),
-    },
-    width: {
-      description: "Toggle the Side overlay between window and full-width layouts.",
-      run: (ctx) => {
-        if (overlayRuntime) return toggleOverlayWidth(ctx);
+  // Only `toggle` is registered globally with pi; width, height, and quit are modal-scoped.
+  for (const shortcut of SIDE_SHORTCUT_BINDINGS.toggle) {
+    pi.registerShortcut(shortcut, {
+      description: "Show or hide the Side overlay.",
+      handler: async (ctx) => {
+        await toggleOverlayVisibility(ctx);
       },
-    },
-    height: {
-      description: "Toggle the Side overlay between its window and full heights.",
-      run: (ctx) => {
-        if (overlayRuntime) toggleOverlayHeight(ctx);
-      },
-    },
-  };
-  // Iterate the spec list rather than the object keys so registration follows the same order as
-  // the conflict priority.
-  for (const { action } of SIDE_SHORTCUT_TOGGLES) {
-    const { description, run } = shortcutToggles[action];
-    for (const shortcut of SIDE_SHORTCUT_BINDINGS[action]) {
-      pi.registerShortcut(shortcut, {
-        description,
-        handler: async (ctx) => {
-          await run(ctx);
-        },
-      });
-    }
+    });
   }
 
   for (const command of SIDE_COMMANDS) {

@@ -4,9 +4,17 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+- Configurable overlay layout defaults in `sidechat.json` via `"overlay": "window" | "full"` or `{ "width", "height" }` (global + trusted project override, applied on `session_start`).
+- Configurable shortcut overrides in global `sidechat.json` via `"shortcuts": { "toggle", "width", "height", "quit" }` (comma-separated string or string array), with precedence `PI_SIDE_*_KEYS` env vars > `sidechat.json` > built-in defaults.
+- Added a `quit` shortcut (`Ctrl+C` default inside the modal on an empty draft, configurable via `PI_SIDE_QUIT_KEYS` / `shortcuts.quit`) that dismisses the overlay and clears the thread (same as `/side:quit`).
+
 ### Changed
-- Renamed package from `pi-btw` to `pi-sidechat` and replaced `/btw` and `/btw:*` commands with `/side` and `/side:*`.
-- Renamed config files (`btw.json` → `sidechat.json`), shortcut env vars (`PI_BTW_*` → `PI_SIDE_*`), session entry types (`btw-*` → `side-*`), extension/test/skill files, and UI labels from `BTW` to `Side`.
+- Renamed package from `pi-btw` to `pi-sidechat` and replaced `/btw` and `/btw:*` commands with `/side` and `/side:*` (`/btw:clear` → `/side:quit`).
+- Renamed config files (`btw.json` → `sidechat.json`), shortcut env vars (`PI_BTW_FOCUS_KEYS` → `PI_SIDE_TOGGLE_KEYS`, `PI_BTW_WIDTH_KEYS` → `PI_SIDE_WIDTH_KEYS`, `PI_BTW_HEIGHT_KEYS` → `PI_SIDE_HEIGHT_KEYS`), session entry types (`btw-*` → `side-*`), extension/test/skill files, and UI labels from `BTW` to `Side`.
+- Renamed the `focus` shortcut action to `toggle` (the sole global shortcut) and changed it to open the overlay when closed and hide/show it when open; `width`, `height`, and `quit` are modal-scoped.
+- Changed `/side` with no arguments to toggle the overlay open/closed (or unhide it if hidden).
+- Removed `Esc` as an overlay dismiss/abort trigger (retained `Esc` only for closing an open slash-completion dropdown) and dropped `Esc` from the shortcut hint bar.
 
 ## [0.11.1] - 2026-12-21
 

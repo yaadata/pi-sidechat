@@ -15,9 +15,10 @@ import { pinTerminalRows, setTerminalRows } from "./helpers/overlay-harness";
 
 // Bindings resolve when the extension loads, so drop any developer-shell override first.
 vi.hoisted(() => {
-  delete process.env.PI_SIDE_FOCUS_KEYS;
+  delete process.env.PI_SIDE_TOGGLE_KEYS;
   delete process.env.PI_SIDE_WIDTH_KEYS;
   delete process.env.PI_SIDE_HEIGHT_KEYS;
+  delete process.env.PI_SIDE_QUIT_KEYS;
 });
 
 const {
@@ -1301,7 +1302,7 @@ describe("side runtime behavior", () => {
     expect(readSideExtensionSourcesMock).not.toHaveBeenCalled();
     expect(modeText(harness.latestOverlayComponent())).toContain(workspace.label);
     expect(subSessionRecords[0].options.resourceLoader.getAppendSystemPrompt().join(" ")).toContain(workspace.label);
-    await harness.command("side:clear");
+    await harness.command("side:quit");
     expect(workspace.dispose).toHaveBeenCalledTimes(1);
   });
 
@@ -1310,10 +1311,10 @@ describe("side runtime behavior", () => {
     const workspace = remoteWorkspace();
     await harness.runSessionStart();
     await harness.command("side", "first remote question");
-    workspace.assertCurrent.mockImplementation(() => { throw new Error("Parent SSH workspace changed. Run /side:clear."); });
+    workspace.assertCurrent.mockImplementation(() => { throw new Error("Parent SSH workspace changed. Run /side:quit."); });
     await harness.command("side", "must not submit");
     expect(subSessionRecords[0].session.prompt).toHaveBeenCalledTimes(1);
-    expect(statusText(harness.latestOverlayComponent())).toContain("/side:clear");
+    expect(statusText(harness.latestOverlayComponent())).toContain("/side:quit");
   });
 
   it("does not create a local child after remote connection failure", async () => {
@@ -1356,7 +1357,7 @@ describe("side runtime behavior", () => {
     expect(subSessionRecords[1].options.tools).toEqual(["read", "grep", "find", "ls"]);
   });
 
-  it.each(["side:clear", "side:new", "side:model", "side:thinking", "session_tree", "session_shutdown"])("cleans up extensions on %s", async (action) => {
+  it.each(["side:quit", "side:new", "side:model", "side:thinking", "session_tree", "session_shutdown"])("cleans up extensions on %s", async (action) => {
     const harness = createHarness();
     allowExtensionTools();
     await harness.runSessionStart();
@@ -1404,7 +1405,7 @@ describe("side runtime behavior", () => {
     expect(harness.notifications.at(-1)).toMatchObject({ type: "error", message: expect.stringContaining("Could not start Side session") });
   });
 
-  it("disposes a child whose extension loading finishes after /side:clear", async () => {
+  it("disposes a child whose extension loading finishes after /side:quit", async () => {
     const harness = createHarness();
     allowExtensionTools();
     const loader = await loadSideExtensionResourcesMock();
@@ -1413,7 +1414,7 @@ describe("side runtime behavior", () => {
     await harness.runSessionStart();
     const pending = harness.command("side", "question");
     await flushAsyncWork();
-    await harness.command("side:clear", "");
+    await harness.command("side:quit", "");
     finishLoad(loader);
     await pending;
     await settleSideTurn();
@@ -1952,7 +1953,7 @@ describe("side runtime behavior", () => {
     expect(records[3].session.dispose).not.toHaveBeenCalled();
 
     const overlay = harness.latestOverlayComponent();
-    expect(modeText(overlay)).toContain("Side tangent");
+    expect(modeText(overlay)).toContain("Side Chat tangent");
     const resets = getCustomEntries(harness.entries, "side-thread-reset");
     expect(resets.map((entry) => (entry.data as any)?.mode)).toEqual(["readonly", "contextual", "tangent"]);
   });
@@ -2109,7 +2110,7 @@ describe("side runtime behavior", () => {
     expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(0);
   });
 
-  it("dismisses the Side overlay on app.clear when the composer is empty", async () => {
+  it("quits the Side overlay on Ctrl+C when the composer is empty", async () => {
     const harness = createHarness([], {
       keybindingMatches: (_data, id) => id === "app.clear" || id === "tui.select.cancel",
     });
@@ -2119,10 +2120,11 @@ describe("side runtime behavior", () => {
 
     const overlay = harness.latestOverlayComponent();
     overlay.input.setValue("");
-    overlay.input.handleInput("\x03");
+    overlay.handleInput("\x03");
     await flushAsyncWork();
 
     expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(1);
+    expect(harness.notifications.at(-1)).toEqual({ message: "Quit Sidechat.", type: "info" });
   });
 
   it("opens the overlay from the focus shortcut when closed and toggles focus when open", async () => {
@@ -2169,6 +2171,31 @@ describe("side runtime behavior", () => {
     expect(harness.latestOverlayComponent().render(80)).toHaveLength(39);
   });
 
+  it("quits Sidechat on Ctrl+C (empty draft), aborting first if streaming", async () => {
+    const harness = createHarness();
+    const blocking = createBlockingToolStream();
+    promptStreamMock.mockImplementationOnce(() => blocking.stream());
+
+    await harness.runSessionStart();
+    const pending = harness.command("side", "first question");
+    await flushAsyncWork();
+
+    const overlay = harness.latestOverlayComponent();
+    overlay.handleInput("\x03");
+    await flushAsyncWork();
+    expect(subSessionRecords[0].session.abort).toHaveBeenCalledTimes(1);
+    expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(0);
+
+    blocking.release();
+    await pending;
+
+    overlay.handleInput("\x03");
+    await flushAsyncWork();
+    expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(1);
+    expect(harness.notifications.at(-1)).toEqual({ message: "Quit Sidechat.", type: "info" });
+    expect(harness.shortcuts.has("ctrl+c")).toBe(false);
+  });
+
   it("aborts mid-stream on first dismiss but keeps the overlay open, then dismisses on second", async () => {
     const harness = createHarness();
     const blocking = createBlockingToolStream();
@@ -2197,7 +2224,7 @@ describe("side runtime behavior", () => {
     expect(firstRecord.session.dispose).not.toHaveBeenCalled();
     expect(firstRecord.getListenerCount()).toBe(1);
     expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(0);
-    expect(statusText(overlay)).toContain("Run /side or press Ctrl+C to dismiss");
+    expect(statusText(overlay)).toContain("Run /side to close · Ctrl+c to quit · Alt+/ to hide.");
 
     // The aborted request settles without persisting a completed exchange, while
     // its partial user/tool transcript remains readable.
@@ -3493,7 +3520,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(statusText(fullOverlay)).toContain("Full-width mode");
 
     // Alt+w again restores the framed window layout.
-    await harness.shortcut("alt+w");
+    fullOverlay.handleInput("\x1bw");
     await flushAsyncWork();
 
     expect(harness.overlays.at(-1)?.factoryOptions?.overlayOptions).toMatchObject({
@@ -3560,7 +3587,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(statusText(overlay)).toContain("Full height");
     expect(overlay.render(80)).toHaveLength(39);
 
-    await harness.shortcut("alt+h");
+    overlay.handleInput("\x1bh");
     await flushAsyncWork();
     expect(overlay.render(80)).toHaveLength(31);
     expect(statusText(overlay)).toContain("Window height");
@@ -3602,7 +3629,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(lines).toHaveLength(18);
     const menuRows = lines.filter((line: string) => /^│[→ ] \//.test(line));
     expect(menuRows).toHaveLength(5);
-    expect(menuRows.join("\n")).toContain("→ /side:clear");
+    expect(menuRows.join("\n")).toContain("→ /side:quit");
 
     overlay.handleInput("\x1bh");
     const fullLines = overlay.render(80) as string[];
@@ -3610,27 +3637,9 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(fullLines).toHaveLength(23);
     const fullMenuRows = fullLines.filter((line: string) => /^│[→ ] \//.test(line));
     expect(fullMenuRows).toHaveLength(5);
-    expect(fullMenuRows.join("\n")).toContain("→ /side:clear");
+    expect(fullMenuRows.join("\n")).toContain("→ /side:quit");
     expect(fullLines.at(-1)).toMatch(/└/);
     expect(overlay.getDraft()).toBe("/side");
-  });
-
-  it("resizes an unfocused overlay without taking focus back", async () => {
-    const harness = createHarness();
-    await harness.runSessionStart();
-    await harness.command("side", "");
-
-    const overlay = harness.latestOverlayComponent();
-    const handle = harness.overlayHandles.at(-1);
-    overlay.handleInput("\u001b\u0017");
-    expect(handle?.isFocused()).toBe(false);
-
-    await harness.shortcut("alt+h");
-    await flushAsyncWork();
-
-    expect(handle?.isFocused()).toBe(false);
-    expect(overlay.focused).toBe(false);
-    expect(overlay.render(80)).toHaveLength(39);
   });
 
   it("keeps the full height across an Alt+w width toggle", async () => {
@@ -3667,21 +3676,6 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(lines.every((line: string) => !line.includes("│"))).toBe(true);
     expect(lines[0]).not.toContain("┌");
     expect(lines.at(-1)).not.toContain("└");
-  });
-
-  it("ignores Alt+h while no overlay is open", async () => {
-    const harness = createHarness();
-    await harness.runSessionStart();
-
-    await harness.shortcut("alt+h");
-    await flushAsyncWork();
-
-    expect(harness.overlays).toHaveLength(0);
-
-    // The ignored Alt+h must not leak into the height mode of the next dialog: a 40-row
-    // terminal opens at the 31-row window height, not the 39-row full height.
-    await harness.command("side", "");
-    expect(harness.latestOverlayComponent().render(80)).toHaveLength(31);
   });
 
   it("keeps the completion menu inside the dialog on a short terminal", async () => {
@@ -3733,9 +3727,17 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
 
     expect(harness.terminalWrites).toEqual(["\x1b[?1000h\x1b[?1006h"]);
 
+    // Hiding disables mouse reporting; showing re-enables it.
+    await harness.shortcut("alt+/");
+    expect(harness.terminalWrites).toEqual(["\x1b[?1000h\x1b[?1006h", "\x1b[?1000l\x1b[?1006l"]);
+    await harness.shortcut("alt+/");
+    expect(harness.terminalWrites).toEqual(["\x1b[?1000h\x1b[?1006h", "\x1b[?1000l\x1b[?1006l", "\x1b[?1000h\x1b[?1006h"]);
+
     await harness.command("side", "");
 
     expect(harness.terminalWrites).toEqual([
+      "\x1b[?1000h\x1b[?1006h",
+      "\x1b[?1000l\x1b[?1006l",
       "\x1b[?1000h\x1b[?1006h",
       "\x1b[?1000l\x1b[?1006l",
     ]);
@@ -3756,21 +3758,25 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     // arrive as ESC + Ctrl-W and as a Kitty CSI-u sequence.
     for (const raw of ["\u001b/", "\u001b\u0017", "\x1b[47;9u"]) {
       expect(handle?.isFocused()).toBe(true);
+      expect(handle?.isHidden()).toBe(false);
       overlay.handleInput(raw);
       expect(handle?.isFocused()).toBe(false);
-      expect(handle?.isHidden()).toBe(false);
+      expect(handle?.isHidden()).toBe(true);
       expect(overlay.focused).toBe(false);
       await harness.shortcut("alt+/");
       expect(handle?.isFocused()).toBe(true);
+      expect(handle?.isHidden()).toBe(false);
     }
 
     await harness.shortcut("super+/");
     expect(handle?.isFocused()).toBe(false);
+    expect(handle?.isHidden()).toBe(true);
     await harness.shortcut("ctrl+alt+w");
     expect(handle?.isFocused()).toBe(true);
+    expect(handle?.isHidden()).toBe(false);
 
     overlay.refresh();
-    expect(hintsText(overlay)).toContain("Alt+/ focus");
+    expect(hintsText(overlay)).toContain("Alt+/ toggle");
     expect(hintsText(overlay)).not.toContain("Super+/");
     expect(hintsText(overlay)).not.toContain("Ctrl+Alt+w");
   });
@@ -4013,7 +4019,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(transcript).not.toContain("default:tangent start");
   });
 
-  it("/side:clear dismisses the overlay, disposes the active sub-session, appends a reset marker, and restore only rehydrates entries after the last reset", async () => {
+  it("/side:quit dismisses the overlay, disposes the active sub-session, appends a reset marker, and restore only rehydrates entries after the last reset", async () => {
     const seedEntries: SessionEntry[] = [
       { type: "custom", customType: "side-thread-entry", data: { question: "old q", thinking: "", answer: "old a", provider: "p", model: "m", thinkingLevel: "off", timestamp: 1 } },
       { type: "custom", customType: "side-thread-reset", data: { timestamp: 2, mode: "tangent" } },
@@ -4032,7 +4038,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
 
     const activeRecord = subSessionRecords[0];
     const resetCountBeforeClear = getCustomEntries(harness.entries, "side-thread-reset").length;
-    await harness.command("side:clear", "");
+    await harness.command("side:quit", "");
 
     expect(activeRecord.session.abort).toHaveBeenCalledTimes(1);
     expect(activeRecord.session.dispose).toHaveBeenCalledTimes(1);
@@ -4041,7 +4047,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     const resets = getCustomEntries(harness.entries, "side-thread-reset");
     expect(resets).toHaveLength(resetCountBeforeClear + 1);
     expect(resets.at(-1)?.data).toMatchObject({ mode: "contextual" });
-    expect(harness.notifications.at(-1)).toEqual({ message: "Cleared Side thread.", type: "info" });
+    expect(harness.notifications.at(-1)).toEqual({ message: "Quit Sidechat.", type: "info" });
 
     await harness.runEvent("session_start");
     await harness.command("side", "");
@@ -4063,7 +4069,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(transcript).not.toContain("You  new q");
   });
 
-  it("/side:clear during active tool execution aborts the prompt, disposes the sub-session, and leaves no partial thread", async () => {
+  it("/side:quit during active tool execution aborts the prompt, disposes the sub-session, and leaves no partial thread", async () => {
     const harness = createHarness();
     const blocking = createBlockingToolStream();
     promptStreamMock.mockImplementation(() => blocking.stream());
@@ -4078,7 +4084,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(statusText(overlay)).toContain("running tool: read");
     expect(activeRecord.getIsStreaming()).toBe(true);
 
-    await harness.command("side:clear", "");
+    await harness.command("side:quit", "");
     await flushAsyncWork();
 
     expect(activeRecord.session.abort).toHaveBeenCalledTimes(1);
@@ -4087,7 +4093,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(activeRecord.getIsStreaming()).toBe(false);
     expect(getCustomEntries(harness.entries, "side-thread-entry")).toHaveLength(0);
     expect(getCustomEntries(harness.entries, "side-thread-reset")).toHaveLength(1);
-    expect(harness.notifications.at(-1)).toEqual({ message: "Cleared Side thread.", type: "info" });
+    expect(harness.notifications.at(-1)).toEqual({ message: "Quit Sidechat.", type: "info" });
     expect(overlayHandle?.hideCalls).toBe(1);
 
     blocking.release();
@@ -4113,7 +4119,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
       const transcript = transcriptText(overlay);
       expect(transcript).toContain("You  restored q");
       expect(transcript).toContain("restored a");
-      expect(modeText(overlay)).toContain("Side tangent");
+      expect(modeText(overlay)).toContain("Side Chat tangent");
     }
   });
 
@@ -4821,7 +4827,7 @@ dist/core/tools/bash.js:246: text += "[Showing lines 8001-10000 of 10000. Full o
     expect(transcript).toContain("You  tangent start");
     expect(transcript).toContain("default:tangent start");
     expect(transcript).not.toContain("You  contextual start");
-    expect(modeText(overlay)).toContain("Side tangent");
+    expect(modeText(overlay)).toContain("Side Chat tangent");
   });
 
   it("in-modal /side:inject reuses command semantics by handing off to the main session and dismissing the overlay", async () => {
@@ -5070,26 +5076,29 @@ describe("configured shortcut bindings end to end", () => {
   beforeEach(resetSideRuntimeMocks);
   // Bindings resolve once at module load, so a configured list needs its own module instance:
   // resetModules() drops the shared import and the dynamic import re-reads the variables.
-  async function importConfiguredExtension(env: { focus?: string; width?: string; height?: string }) {
+  async function importConfiguredExtension(env: { toggle?: string; width?: string; height?: string; quit?: string }) {
     const saved = {
-      focus: process.env.PI_SIDE_FOCUS_KEYS,
+      toggle: process.env.PI_SIDE_TOGGLE_KEYS,
       width: process.env.PI_SIDE_WIDTH_KEYS,
       height: process.env.PI_SIDE_HEIGHT_KEYS,
+      quit: process.env.PI_SIDE_QUIT_KEYS,
     };
     const apply = (name: string, value: string | undefined) => {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     };
-    apply("PI_SIDE_FOCUS_KEYS", env.focus);
+    apply("PI_SIDE_TOGGLE_KEYS", env.toggle);
     apply("PI_SIDE_WIDTH_KEYS", env.width);
     apply("PI_SIDE_HEIGHT_KEYS", env.height);
+    apply("PI_SIDE_QUIT_KEYS", env.quit);
     vi.resetModules();
     try {
       return await import("../extensions/side");
     } finally {
-      apply("PI_SIDE_FOCUS_KEYS", saved.focus);
+      apply("PI_SIDE_TOGGLE_KEYS", saved.toggle);
       apply("PI_SIDE_WIDTH_KEYS", saved.width);
       apply("PI_SIDE_HEIGHT_KEYS", saved.height);
+      apply("PI_SIDE_QUIT_KEYS", saved.quit);
     }
   }
 
@@ -5099,26 +5108,28 @@ describe("configured shortcut bindings end to end", () => {
       const mod = await importConfiguredExtension({ width: "ctrl+b,alt+x" });
       const harness = createHarness([], { extension: mod.default });
 
-      // A loop that registered only the first entry would fail here.
+      // Only toggle keys are registered globally; width/height/quit are modal-scoped.
       expect([...harness.shortcuts.keys()].sort()).toEqual(
-        ["alt+/", "super+/", "ctrl+alt+w", "ctrl+b", "alt+x", "alt+h"].sort(),
+        ["alt+/", "super+/", "ctrl+alt+w"].sort(),
       );
 
       await harness.runSessionStart();
       await harness.command("side", "overlay question");
       expect(harness.overlays.at(-1)?.factoryOptions?.overlayOptions).toMatchObject({ width: "78%" });
 
-      await harness.shortcut("alt+x");
+      harness.latestOverlayComponent().handleInput("\x1bx");
       await flushAsyncWork();
       expect(harness.overlays.at(-1)?.factoryOptions?.overlayOptions).toMatchObject({ width: "100%" });
 
-      // Raw terminal bytes reach the overlay's own matcher too.
+      // Both configured width keys work inside the modal.
       harness.latestOverlayComponent().handleInput("\x02");
       await flushAsyncWork();
       expect(harness.overlays.at(-1)?.factoryOptions?.overlayOptions).toMatchObject({ width: "78%" });
 
       // "alt+w" is replaced, not kept as an extra binding.
-      await expect(harness.shortcut("alt+w")).rejects.toThrow("Missing shortcut: alt+w");
+      harness.latestOverlayComponent().handleInput("\x1bw");
+      await flushAsyncWork();
+      expect(harness.overlays.at(-1)?.factoryOptions?.overlayOptions).toMatchObject({ width: "78%" });
     } finally {
       warn.mockRestore();
     }
@@ -5127,16 +5138,16 @@ describe("configured shortcut bindings end to end", () => {
   it("binds only the configured focus keys in the overlay and in the hint line", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const mod = await importConfiguredExtension({ focus: "alt+g" });
+      const mod = await importConfiguredExtension({ toggle: "alt+g" });
       const harness = createHarness([], { extension: mod.default });
-      expect([...harness.shortcuts.keys()].sort()).toEqual(["alt+g", "alt+w", "alt+h"].sort());
+      expect([...harness.shortcuts.keys()].sort()).toEqual(["alt+g"]);
 
       await harness.runSessionStart();
       await harness.command("side", "overlay question");
       const overlay = harness.latestOverlayComponent();
       const handle = harness.overlayHandles.at(-1);
       overlay.refresh();
-      expect(hintsText(overlay)).toBe("↑↓ scroll · Alt+g focus · Alt+w width · Alt+h height");
+      expect(hintsText(overlay)).toBe("↑↓ scroll · Alt+g toggle · Alt+w width · Alt+h height · Ctrl+c quit");
 
       // Neither path may keep the replaced default.
       overlay.handleInput("\u001b/");
@@ -5155,24 +5166,26 @@ describe("configured shortcut bindings end to end", () => {
     try {
       const mod = await importConfiguredExtension({ height: "ctrl+y,alt+j" });
       const harness = createHarness([], { extension: mod.default });
-      expect([...harness.shortcuts.keys()].sort()).toEqual(["alt+/", "super+/", "ctrl+alt+w", "alt+w", "ctrl+y", "alt+j"].sort());
+      expect([...harness.shortcuts.keys()].sort()).toEqual(["alt+/", "super+/", "ctrl+alt+w"].sort());
 
       await harness.runSessionStart();
       await harness.command("side", "overlay question");
       const overlay = harness.latestOverlayComponent();
       overlay.refresh();
-      expect(hintsText(overlay)).toBe("↑↓ scroll · Alt+/ focus · Alt+w width · Ctrl+y height");
+      expect(hintsText(overlay)).toBe("↑↓ scroll · Alt+/ toggle · Alt+w width · Ctrl+y height · Ctrl+c quit");
 
-      await harness.shortcut("ctrl+y");
+      overlay.handleInput("\x19");
       await flushAsyncWork();
       expect(statusText(overlay)).toContain("Full height");
 
-      await harness.shortcut("alt+j");
+      overlay.handleInput("\x1bj");
       await flushAsyncWork();
       expect(statusText(overlay)).toContain("Window height");
 
       // The replaced default is not kept as an extra binding.
-      await expect(harness.shortcut("alt+h")).rejects.toThrow("Missing shortcut: alt+h");
+      overlay.handleInput("\x1bh");
+      await flushAsyncWork();
+      expect(statusText(overlay)).toContain("Window height");
     } finally {
       warn.mockRestore();
     }
@@ -5181,11 +5194,11 @@ describe("configured shortcut bindings end to end", () => {
   it("leaves a refused list unbindable instead of restoring the default", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const mod = await importConfiguredExtension({ focus: "escape" });
+      const mod = await importConfiguredExtension({ toggle: "escape" });
       const harness = createHarness([], { extension: mod.default });
-      expect([...harness.shortcuts.keys()].sort()).toEqual(["alt+w", "alt+h"].sort());
+      expect([...harness.shortcuts.keys()].sort()).toEqual([]);
       expect(warn).toHaveBeenCalledWith(
-        "pi-sidechat: PI_SIDE_FOCUS_KEYS: skipped escape; a base key needs ctrl, alt, or super unless it is an F-key, and shift alone does not count.",
+        "pi-sidechat: PI_SIDE_TOGGLE_KEYS: skipped escape; a base key needs ctrl, alt, or super unless it is an F-key, and shift alone does not count.",
       );
 
       await harness.runSessionStart();
@@ -5193,11 +5206,28 @@ describe("configured shortcut bindings end to end", () => {
       const overlay = harness.latestOverlayComponent();
       const handle = harness.overlayHandles.at(-1);
       overlay.refresh();
-      expect(hintsText(overlay)).toBe("↑↓ scroll · Alt+w width · Alt+h height");
+      expect(hintsText(overlay)).toBe("↑↓ scroll · Alt+w width · Alt+h height · Ctrl+c quit");
 
       // A disabled toggle must not fall back to Alt+/.
       overlay.handleInput("\u001b/");
       expect(handle?.isFocused()).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("does not quit on Ctrl+C when PI_SIDE_QUIT_KEYS disables quit", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const mod = await importConfiguredExtension({ quit: "" });
+      const harness = createHarness([], { extension: mod.default });
+      await harness.runSessionStart();
+      await harness.command("side", "");
+
+      const overlay = harness.latestOverlayComponent();
+      overlay.handleInput("\x03");
+      await flushAsyncWork();
+      expect(harness.overlayHandles.at(-1)?.hideCalls).toBe(0);
     } finally {
       warn.mockRestore();
     }

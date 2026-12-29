@@ -28,7 +28,7 @@ Use these commands in your guidance to the user:
 /side:tangent --save <question>
 /side:ask <question>
 /side:ask --save <question>
-/side:clear
+/side:quit
 /side:model [<provider> <model> <api> | clear]
 /side:thinking [<level> | clear]
 /side:inject [instructions]
@@ -169,7 +169,7 @@ Use these when the main thread should keep its current model or thinking level, 
 - Prefer `/side:compact` when the Side thread is long but the user wants to keep working in it.
 - Prefer `/side:inject` when precise wording, detailed tradeoffs, or a full plan matters.
 - Suggest `/side:new` before starting a totally unrelated side topic when main-session context is still useful.
-- Suggest `/side:clear` when the widget/thread should be dismissed.
+- Suggest `/side:quit` when the sidechat thread should be closed and cleared.
 - Suggest `/side:model` or `/side:thinking` when the user wants Side to be cheaper, faster, or less deliberative than the main thread.
 
 ## Response style

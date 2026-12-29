@@ -87,13 +87,13 @@ export function makeOverlay(options: OverlayOptions = {}): SideOverlayComponent 
     () => "contextual",
     () => options.widthMode ?? "window",
     options.submit ?? (() => {}),
-    options.dismiss ?? (() => {}),
     () => {},
     () => {},
     () => "local",
     hideThinkingBlock,
     () => options.heightMode ?? "window",
     () => {},
+    options.dismiss ?? (() => {}),
   );
 }
 

@@ -115,7 +115,7 @@ export async function createSideSshWorkspace(
   const assertCurrent = () => {
     const current = getState();
     if (disposed || unavailable || current?.mode !== "remote" || JSON.stringify(current.session) !== signature) {
-      throw new Error(`${unavailable ?? "Parent SSH workspace changed."} Run /side:clear before continuing.`);
+      throw new Error(`${unavailable ?? "Parent SSH workspace changed."} Run /side:quit before continuing.`);
     }
   };
   const unsubscribe = pi.events.on("ssh-remote:environment", () => {

@@ -15,7 +15,12 @@ const OverlaySchema = z.union([
 ]);
 
 const ShortcutsSchema = z
-  .object({ focus: ShortcutValue.optional(), width: ShortcutValue.optional(), height: ShortcutValue.optional() })
+  .object({
+    toggle: ShortcutValue.optional(),
+    width: ShortcutValue.optional(),
+    height: ShortcutValue.optional(),
+    quit: ShortcutValue.optional(),
+  })
   .strict();
 
 // Validate top-level shape + allowed keys here; each reader validates only the key(s) it consumes
@@ -33,7 +38,7 @@ const RawConfigSchema = z
 export type SideOverlayLayoutMode = z.infer<typeof LayoutMode>;
 export type SideShortcutRaw = string | readonly string[];
 type SideOverlayConfig = { width: SideOverlayLayoutMode; height: SideOverlayLayoutMode };
-type SideShortcutsConfig = Partial<Record<"focus" | "width" | "height", SideShortcutRaw>>;
+type SideShortcutsConfig = Partial<Record<"toggle" | "width" | "height" | "quit", SideShortcutRaw>>;
 type SideSourceList = "extensions" | "providerExtensions";
 type RawSideConfig = z.infer<typeof RawConfigSchema>;
 

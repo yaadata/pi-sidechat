@@ -73,7 +73,7 @@ pi install /absolute/path/to/pi-sidechat
 /side:copy
 /side:copy --all
 /side:compact keep the decisions and open questions
-/side:clear
+/side:quit
 ```
 
 ## Commands
@@ -95,18 +95,19 @@ pi install /absolute/path/to/pi-sidechat
 - the focused composer keeps the terminal cursor at the Side input for IME candidate positioning, including during background main-session redraws
 - mouse-wheel input over Side scrolls its transcript without scrolling the main session, including at the top/bottom boundaries; recent Pi fullscreen versions route wheel input outside Side to the main session (on Pi 0.85.x, switch focus to the main editor first)
 - `Up` / `Down` and `PageUp` / `PageDown` scroll the focused Side transcript (Up/Down navigate suggestions while slash completion is open)
-- thinking blocks and tool results fold. The fold state lives in the overlay only: it is never written to settings, and `/side:new`, `/side:clear`, a mode switch, or a restored thread resets it
+- thinking blocks and tool results fold. The fold state lives in the overlay only: it is never written to settings, and `/side:new`, `/side:quit`, a mode switch, or a restored thread resets it
   - thinking blocks: a folded block is one `Thinking ...` row. Blocks follow the main thread's `hideThinkingBlock` (visible unless the main session hides thinking) on Pi 0.99.0 or newer, and stay visible on older Pi, which cannot read that setting. In Pi fullscreen mode a click anywhere inside a block folds just that block; `ctrl+t` (follows a remapped `app.thinking.toggle`) toggles every block
   - tool results: each result sits directly under the call that produced it, even when parallel calls finish out of order. In Pi fullscreen mode a click inside a block folds that tool once its result has arrived; `ctrl+o` (follows a remapped `app.tools.expand`) toggles every tool. A folded result shows a 5-row preview ending in `... (ctrl+o to expand)`, the only sign of a fold since the badge row carries no arrow. An expanded result shows the whole output, capped like the main session at 2000 lines or 50KB, whichever hits first. A plain result carries no header row; a failure is labelled `↳ error` in the failure's colour, a capped result `↳ truncated` (`↳ error · truncated` when both apply), and a tool still working keeps `↳ running…` above the output it has streamed so far
 - `Alt+w` switches the overlay between its framed window layout (inset from the terminal edges) and a full-width layout; `Alt+h` switches the dialog between the window height and the full height. `Alt+h` re-lays out in place, so your draft, cursor, transcript position, and slash completion survive the switch
 - full-width mode makes terminal Shift+drag selection capture only the dialog's own text, which is handy for copying without pulling in surrounding main-screen content
 - window mode keeps the full box frame; full-width mode drops the side borders and corner glyphs (keeping only horizontal rules) so those border columns never land inside a drag selection
-- `Alt+/` opens the Side overlay when closed, or toggles focus between Side and the main editor when open (without closing it); `Super+/` and `Ctrl+Alt+w` work as fallbacks
-- configure default overlay layout (`overlay`) and shortcut overrides (`shortcuts`) in `~/.pi/agent/sidechat.json` (see [Overlay & shortcut configuration](#overlay--shortcut-configuration)); `PI_SIDE_FOCUS_KEYS`, `PI_SIDE_WIDTH_KEYS`, and `PI_SIDE_HEIGHT_KEYS` env vars take precedence over `sidechat.json`, which takes precedence over built-in defaults
+- `Alt+/` (global) opens the Side overlay when closed, or hides/shows it when open (returning focus to the main editor when hidden); `Super+/` and `Ctrl+Alt+w` work as fallbacks
+- `Alt+w` (width), `Alt+h` (height), and `Ctrl+C` on an empty draft (quit, same as `/side:quit`) are modal-scoped and only active inside the Side Chat overlay
+- configure default overlay layout (`overlay`) and shortcut overrides (`shortcuts`) in `~/.pi/agent/sidechat.json` (see [Overlay & shortcut configuration](#overlay--shortcut-configuration)); `PI_SIDE_TOGGLE_KEYS`, `PI_SIDE_WIDTH_KEYS`, `PI_SIDE_HEIGHT_KEYS`, and `PI_SIDE_QUIT_KEYS` env vars take precedence over `sidechat.json`, which takes precedence over built-in defaults
 - identifiers combine `ctrl`, `shift`, `alt`, and `super` with one base key (letter, digit, symbol, or named key like `enter`/`f5`); the base key needs `ctrl`, `alt`, or `super` unless it is an F-key, and `escape` cannot be bound (pi-tui refuses modifiers on it). Unset uses the next fallback; any explicit value is taken literally, so bad entries warn and are skipped, and an empty list disables that toggle
-- a key bound by more than one list stays with focus first, then width, then height; the later list drops it with a warning
-- the hint line shows each toggle's first key with its toggle name (`↑↓ scroll · Alt+/ focus · Alt+w width · Alt+h height`)
-- `Esc` does not dismiss the overlay (it only closes an open slash-completion dropdown). To dismiss, run `/side` with no arguments or press `Ctrl+C` on an empty draft (while streaming, the first dismiss aborts the request and keeps the partial transcript visible; dismiss again to close)
+- a key bound by more than one list stays with toggle first, then width, then height, then quit; the later list drops it with a warning
+- the hint line shows each toggle's first key with its toggle name (`↑↓ scroll · Alt+/ toggle · Alt+w width · Alt+h height · Ctrl+c quit`)
+- `Esc` does not dismiss the overlay (it only closes an open slash-completion dropdown). To close without clearing, run `/side` with no arguments; to quit and clear the thread, run `/side:quit` or press `Ctrl+C` on an empty draft inside the modal (while streaming, the first close/quit aborts the request and keeps the partial transcript visible; repeat to close or quit)
 - Side opens top-centered so the main session remains visible underneath it
 
 ### `/side:new [question]`
@@ -135,7 +136,7 @@ pi install /absolute/path/to/pi-sidechat
 - opens or refreshes the same focused Side modal shell
 - with `--save`, also saves that single exchange as a visible session note
 
-### `/side:clear`
+### `/side:quit`
 
 - dismisses the Side modal/widget
 - clears the current Side thread
@@ -207,15 +208,16 @@ Configure the default overlay size and shortcut bindings in `~/.pi/agent/sidecha
 {
   "overlay": "full",
   "shortcuts": {
-    "focus": ["ctrl+/", "alt+/"],
+    "toggle": "ctrl+/",
     "width": "alt+w",
-    "height": "alt+h"
+    "height": "alt+h",
+    "quit": "ctrl+c"
   }
 }
 ```
 
 - `overlay` accepts `"window"`, `"full"`, or `{ "width": "window" | "full", "height": "window" | "full" }`. A trusted project's `.pi/sidechat.json` can override either axis per project; runtime width/height toggles still work during a session.
-- `shortcuts` accepts a comma-separated string or string array for `focus`, `width`, and `height` (`""` or `[]` disables a toggle). Shortcuts are loaded from global `sidechat.json` at startup.
+- `shortcuts` accepts a comma-separated string or string array for `toggle`, `width`, `height`, and `quit` (`""` or `[]` disables a shortcut). Shortcuts are loaded from global `sidechat.json` at startup.
 - Precedence: `PI_SIDE_*_KEYS` env vars > `sidechat.json` `shortcuts` > built-in defaults.
 
 ### Opt-in extension tools
@@ -234,7 +236,7 @@ A trusted project's `.pi/sidechat.json` can override this list. Lists replace ra
 than merge; `{"extensions": []}` disables global Side extensions for that
 project. An omitted `extensions` key inherits the global list. Untrusted
 projects do not contribute configuration. Config is read when a child session
-is created; use `/side:clear` to apply changes to an existing thread.
+is created; use `/side:quit` to apply changes to an existing thread.
 
 Sources can be Pi `npm:` or `git:` packages, or local extension files/package
 directories. Local paths are relative to the config file's directory. Remote
@@ -282,7 +284,7 @@ registration. Provider extensions contribute their model provider and lifecycle
 only: tools they register are discarded, so every mode keeps its usual Pi tool
 set. The list follows the same rules as `extensions`: a trusted project's list
 replaces the global one, sources use the same formats, and a local source the
-parent already loaded is rejected. Run `/side:clear` to apply changes to an
+parent already loaded is rejected. Run `/side:quit` to apply changes to an
 existing thread.
 
 Pi's tool list does not limit what a provider runs itself. Cursor runs its own
@@ -316,7 +318,7 @@ still loads no arbitrary extensions. Connection and tool failures are reported;
 there is no fallback to local operations. Local instructions and session files
 remain local, and remote shells use the remote environment.
 
-Use `/side:clear` after changing the parent host/directory, running `/ssh-exit`,
+Use `/side:quit` after changing the parent host/directory, running `/ssh-exit`,
 or changing workspace configuration. An existing remote thread blocks further
 operations after parent workspace changes or disconnects, and saved threads
 cannot resume against a different workspace. A new SSH thread requires an active
@@ -335,7 +337,7 @@ than growing the modal.
 
 Inside the Side modal composer, slash handling is split at the Side/session boundary:
 
-- `/side`, `/side:new`, `/side:tangent`, `/side:ask`, `/side:clear`, `/side:copy`, `/side:compact`, `/side:model`, `/side:thinking`, `/side:inject`, and `/side:summarize` stay owned by Side because they control Side lifecycle, configuration, or handoff behavior
+- `/side`, `/side:new`, `/side:tangent`, `/side:ask`, `/side:quit`, `/side:copy`, `/side:compact`, `/side:model`, `/side:thinking`, `/side:inject`, and `/side:summarize` stay owned by Side because they control Side lifecycle, configuration, or handoff behavior
 - any other slash-prefixed input is routed through the Side sub-session's normal `prompt()` path
 - this means ordinary pi slash commands like `/help` are handled by the sub-session instead of being rejected by a modal-only fallback
 - if the sub-session cannot handle a slash command, Side surfaces the real sub-session failure through the transcript/status state instead of inventing an "unsupported slash input" warning
