@@ -1,14 +1,21 @@
 # pi-sidechat
 
-[![CI](https://github.com/yaadata/pi-sidechat/actions/workflows/ci.yml/badge.svg)](https://github.com/yaadata/pi-sidechat/actions/workflows/ci.yml)
-[![npm version](https://img.shields.io/npm/v/%40yaadata%2Fpi-sidechat.svg)](https://www.npmjs.com/package/@yaadata/pi-sidechat)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+> [!IMPORTANT]
+> This project is a fork of [pi-btw](https://github.com/dbachelder/pi-btw),
+> created by [Dan Bachelder (@dbachelder)](https://github.com/dbachelder). Huge
+> credit and thanks to Dan for designing, building, and thoughtfully maintaining
+> the original extension. `pi-sidechat` stands directly on the foundation of his
+> work.
 
-A small [pi](https://github.com/earendil-works/pi-mono) extension that adds a `/side` side conversation channel.
+> [![CI](https://github.com/yaadata/pi-sidechat/actions/workflows/ci.yml/badge.svg)](https://github.com/yaadata/pi-sidechat/actions/workflows/ci.yml)
+> [![npm version](https://img.shields.io/npm/v/%40yaadata%2Fpi-sidechat.svg)](https://www.npmjs.com/package/@yaadata/pi-sidechat)
+> [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-`/side` opens a real pi sub-session with coding-tool access, and it runs immediately even while the main agent is still busy.
+A small [pi](https://github.com/earendil-works/pi-mono) extension that adds a
+`/side` side conversation channel.
 
-![Side overlay example](docs/side-overlay.png)
+`/side` opens a real pi sub-session with coding-tool access, and it runs
+immediately even while the main agent is still busy.
 
 ## What it does
 
@@ -393,8 +400,3 @@ pi -e /path/to/pi-sidechat
 ## License
 
 MIT
-
-## Special Acknowledgement
-
-> [!IMPORTANT]
-> This project is a fork of [pi-btw](https://github.com/dbachelder/pi-btw), created by [Dan Bachelder (@dbachelder)](https://github.com/dbachelder). Huge credit and thanks to Dan for designing, building, and thoughtfully maintaining the original extension—from the parallel sub-session architecture and focused TUI overlay to the rock-solid test suite and attention to detail throughout. `pi-sidechat` stands directly on the foundation of his work.
