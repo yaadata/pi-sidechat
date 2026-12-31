@@ -105,74 +105,6 @@ pi install /absolute/path/to/pi-sidechat
 - persists the PI Sidechat exchange as hidden thread state
 - with `--save`, also saves that single exchange as a visible session note
 
-## Overlay controls
-
-- the focused composer keeps the terminal cursor at the PI Sidechat input for IME
-  candidate positioning, including during background main-session redraws
-- mouse-wheel input over PI Sidechat scrolls its transcript without scrolling the main
-  session, including at the top/bottom boundaries; recent Pi fullscreen versions
-  route wheel input outside PI Sidechat to the main session (on Pi 0.85.x, switch focus
-  to the main editor first)
-- `Up` / `Down` and `PageUp` / `PageDown` scroll the focused PI Sidechat transcript
-  (Up/Down navigate suggestions while slash completion is open)
-- thinking blocks and tool results fold. The fold state lives in the overlay
-  only: it is never written to settings, and `/side:new`, `/side:quit`, a mode
-  switch, or a restored thread resets it
-  - thinking blocks: a folded block is one `Thinking ...` row. Blocks follow the
-    main thread's `hideThinkingBlock` (visible unless the main session hides
-    thinking) on Pi 0.99.0 or newer, and stay visible on older Pi, which cannot
-    read that setting. In Pi fullscreen mode a click anywhere inside a block
-    folds just that block; `ctrl+t` (follows a remapped `app.thinking.toggle`)
-    toggles every block
-  - tool results: each result sits directly under the call that produced it,
-    even when parallel calls finish out of order. In Pi fullscreen mode a click
-    inside a block folds that tool once its result has arrived; `ctrl+o`
-    (follows a remapped `app.tools.expand`) toggles every tool. A folded result
-    shows a 5-row preview ending in `... (ctrl+o to expand)`, the only sign of a
-    fold since the badge row carries no arrow. An expanded result shows the
-    whole output, capped like the main session at 2000 lines or 50KB, whichever
-    hits first. A plain result carries no header row; a failure is labelled
-    `↳ error` in the failure's colour, a capped result `↳ truncated`
-    (`↳ error · truncated` when both apply), and a tool still working keeps
-    `↳ running…` above the output it has streamed so far
-- `Alt+w` switches the overlay between its framed window layout (inset from the
-  terminal edges) and a full-width layout; `Alt+h` switches the dialog between
-  the window height and the full height. `Alt+h` re-lays out in place, so your
-  draft, cursor, transcript position, and slash completion survive the switch
-- full-width mode makes terminal Shift+drag selection capture only the dialog's
-  own text, which is handy for copying without pulling in surrounding
-  main-screen content
-- window mode keeps the full box frame; full-width mode drops the side borders
-  and corner glyphs (keeping only horizontal rules) so those border columns
-  never land inside a drag selection
-- `Alt+/` (global) opens the PI Sidechat overlay when closed, or hides/shows it when
-  open (returning focus to the main editor when hidden); `Super+/` and
-  `Ctrl+Alt+w` work as fallbacks
-- `Alt+w` (width), `Alt+h` (height), and `Ctrl+C` on an empty draft (quit, same
-  as `/side:quit`) are modal-scoped and only active inside the PI Sidechat Chat overlay
-- configure default overlay layout (`overlay`), shortcut overrides
-  (`shortcuts`), built-in tools (`tools`), extensions, and workspace in
-  `~/.pi/agent/sidechat.json` (see [Configuration](#configuration));
-  `PI_SIDE_TOGGLE_KEYS`, `PI_SIDE_WIDTH_KEYS`, `PI_SIDE_HEIGHT_KEYS`, and
-  `PI_SIDE_QUIT_KEYS` env vars take precedence over `sidechat.json`, which takes
-  precedence over built-in defaults
-- identifiers combine `ctrl`, `shift`, `alt`, and `super` with one base key
-  (letter, digit, symbol, or named key like `enter`/`f5`); the base key needs
-  `ctrl`, `alt`, or `super` unless it is an F-key, and `escape` cannot be bound
-  (pi-tui refuses modifiers on it). Unset uses the next fallback; any explicit
-  value is taken literally, so bad entries warn and are skipped, and an empty
-  list disables that toggle
-- a key bound by more than one list stays with toggle first, then width, then
-  height, then quit; the later list drops it with a warning
-- the hint line shows each toggle's first key with its toggle name
-  (`↑↓ scroll · Alt+/ toggle · Alt+w width · Alt+h height · Ctrl+c quit`)
-- `Esc` does not dismiss the overlay (it only closes an open slash-completion
-  dropdown). To close without clearing, run `/side` with no arguments; to quit
-  and clear the thread, run `/side:quit` or press `Ctrl+C` on an empty draft
-  inside the modal (while streaming, the first close/quit aborts the request and
-  keeps the partial transcript visible; repeat to close or quit)
-- PI Sidechat opens top-centered so the main session remains visible underneath it
-
 ### `/side:new [question]`
 
 - clears the current PI Sidechat thread
@@ -241,7 +173,7 @@ pi install /absolute/path/to/pi-sidechat
 ### `/side:summarize [instructions]`
 
 - summarizes the PI Sidechat thread with the current effective PI Sidechat model
-- always runs summarize with thinking off, even if PI Sidechat chat is using a thinking
+- always runs summarize with thinking off, even if PI Sidechat is using a thinking
   override
 - injects the summary into the main agent
 - if pi is busy, queues it as a follow-up
@@ -261,12 +193,80 @@ pi install /absolute/path/to/pi-sidechat
 
 - with no args, shows the current effective PI Sidechat thinking level and whether it
   is inherited or overridden
-- with a value, sets a Side-only thinking override for normal PI Sidechat chat
+- with a value, sets a Side-only thinking override for normal PI Sidechat turns
 - `clear` removes the override and returns PI Sidechat to inheriting the main thread
   thinking level
 - changing `/side:model` or `/side:thinking` disposes the current Side
   sub-session and applies the new settings on the next PI Sidechat prompt while
   preserving the hidden thread
+
+## Overlay controls
+
+- the focused composer keeps the terminal cursor at the PI Sidechat input for IME
+  candidate positioning, including during background main-session redraws
+- mouse-wheel input over PI Sidechat scrolls its transcript without scrolling the main
+  session, including at the top/bottom boundaries; recent Pi fullscreen versions
+  route wheel input outside PI Sidechat to the main session (on Pi 0.85.x, switch focus
+  to the main editor first)
+- `Up` / `Down` and `PageUp` / `PageDown` scroll the focused PI Sidechat transcript
+  (Up/Down navigate suggestions while slash completion is open)
+- thinking blocks and tool results fold. The fold state lives in the overlay
+  only: it is never written to settings, and `/side:new`, `/side:quit`, a mode
+  switch, or a restored thread resets it
+  - thinking blocks: a folded block is one `Thinking ...` row. Blocks follow the
+    main thread's `hideThinkingBlock` (visible unless the main session hides
+    thinking) on Pi 0.99.0 or newer, and stay visible on older Pi, which cannot
+    read that setting. In Pi fullscreen mode a click anywhere inside a block
+    folds just that block; `ctrl+t` (follows a remapped `app.thinking.toggle`)
+    toggles every block
+  - tool results: each result sits directly under the call that produced it,
+    even when parallel calls finish out of order. In Pi fullscreen mode a click
+    inside a block folds that tool once its result has arrived; `ctrl+o`
+    (follows a remapped `app.tools.expand`) toggles every tool. A folded result
+    shows a 5-row preview ending in `... (ctrl+o to expand)`, the only sign of a
+    fold since the badge row carries no arrow. An expanded result shows the
+    whole output, capped like the main session at 2000 lines or 50KB, whichever
+    hits first. A plain result carries no header row; a failure is labeled
+    `↳ error` in the failure's color, a capped result `↳ truncated`
+    (`↳ error · truncated` when both apply), and a tool still working keeps
+    `↳ running…` above the output it has streamed so far
+- `Alt+w` switches the overlay between its framed window layout (inset from the
+  terminal edges) and a full-width layout; `Alt+h` switches the dialog between
+  the window height and the full height. `Alt+h` re-lays out in place, so your
+  draft, cursor, transcript position, and slash completion survive the switch
+- full-width mode makes terminal Shift+drag selection capture only the dialog's
+  own text, which is handy for copying without pulling in surrounding
+  main-screen content
+- window mode keeps the full box frame; full-width mode drops the side borders
+  and corner glyphs (keeping only horizontal rules) so those border columns
+  never land inside a drag selection
+- `Alt+/` (global) opens the PI Sidechat overlay when closed, or hides/shows it when
+  open (returning focus to the main editor when hidden); `Super+/` and
+  `Ctrl+Alt+w` work as fallbacks
+- `Alt+w` (width), `Alt+h` (height), and `Ctrl+C` on an empty draft (quit, same
+  as `/side:quit`) are modal-scoped and only active inside the PI Sidechat overlay
+- configure default overlay layout (`overlay`), shortcut overrides
+  (`shortcuts`), built-in tools (`tools`), extensions, and workspace in
+  `~/.pi/agent/sidechat.json` (see [Configuration](#configuration));
+  `PI_SIDE_TOGGLE_KEYS`, `PI_SIDE_WIDTH_KEYS`, `PI_SIDE_HEIGHT_KEYS`, and
+  `PI_SIDE_QUIT_KEYS` env vars take precedence over `sidechat.json`, which takes
+  precedence over built-in defaults
+- identifiers combine `ctrl`, `shift`, `alt`, and `super` with one base key
+  (letter, digit, symbol, or named key like `enter`/`f5`); the base key needs
+  `ctrl`, `alt`, or `super` unless it is an F-key, and `escape` cannot be bound
+  (pi-tui refuses modifiers on it). Unset uses the next fallback; any explicit
+  value is taken literally, so bad entries warn and are skipped, and an empty
+  list disables that toggle
+- a key bound by more than one list stays with toggle first, then width, then
+  height, then quit; the later list drops it with a warning
+- the hint line shows each toggle's first key with its toggle name
+  (`↑↓ scroll · Alt+/ toggle · Alt+w width · Alt+h height · Ctrl+c quit`)
+- `Esc` does not dismiss the overlay (it only closes an open slash-completion
+  dropdown). To close without clearing, run `/side` with no arguments; to quit
+  and clear the thread, run `/side:quit` or press `Ctrl+C` on an empty draft
+  inside the modal (while streaming, the first close/quit aborts the request and
+  keeps the partial transcript visible; repeat to close or quit)
+- PI Sidechat opens top-centered so the main session remains visible underneath it
 
 ## Behavior
 
@@ -417,8 +417,8 @@ parent (including via symlink) is rejected; use an `npm:` or `git:` source for a
 separate install.
 
 `/side:ask` ignores the `extensions` setting and never loads extension tools. It
-reads only the workspace selection and retains its read-only tool set.
-`/side:summarize` remains tool-free. Extension configuration is machine/project
+still loads `providerExtensions` and workspace selection while retaining its
+read-only Pi tool set. `/side:summarize` remains tool-free. Extension configuration is machine/project
 configuration, not persisted in hidden conversation-history entries.
 
 ### Provider extensions (`providerExtensions`)
