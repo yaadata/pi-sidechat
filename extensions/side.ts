@@ -45,7 +45,13 @@ import {
   type TUI,
   type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
-import { readGlobalSideShortcutsSync, readSideOverlayConfig, type SideOverlayLayoutMode } from "./side-config";
+import {
+  readGlobalSideShortcutsSync,
+  readSideOverlayConfig,
+  readSideTools,
+  SIDE_BUILTIN_TOOL_NAMES,
+  type SideOverlayLayoutMode,
+} from "./side-config";
 import { loadSideExtensionResources, readSideExtensionSources, readSideProviderExtensionSources, readSideWorkspaceMode } from "./side-extension-tools";
 import {
   buildSideShortcutHint,
@@ -2547,6 +2553,16 @@ export default function (pi: ExtensionAPI) {
       agentDir,
       projectTrusted: ctx.isProjectTrusted(),
     });
+    const configuredTools = mode === "readonly" ? undefined : await readSideTools({
+      cwd: ctx.cwd,
+      agentDir,
+      projectTrusted: ctx.isProjectTrusted(),
+    });
+    const builtinTools = configuredTools ?? SIDE_TOOLS_BY_MODE[mode];
+    const workspaceMode = await readSideWorkspaceMode({ cwd: ctx.cwd, agentDir, projectTrusted: ctx.isProjectTrusted() });
+    if (workspaceMode === "ssh" && configuredTools?.includes("powershell")) {
+      throw new Error('Invalid Side config: "powershell" is not supported with workspace: "ssh". Remove "powershell" from "tools" or use workspace: "local".');
+    }
     const modelRuntimeOptions = await createSideModelRuntimeOptions(ctx, settings.model);
     const extensionResources = sources.length > 0 || providerSources.length > 0 ? await loadSideExtensionResources({
       cwd: ctx.cwd,
@@ -2568,9 +2584,12 @@ export default function (pi: ExtensionAPI) {
       sessionManager.appendMessage(message);
     }
 
-    const builtinTools = SIDE_TOOLS_BY_MODE[mode];
-    const workspaceMode = await readSideWorkspaceMode({ cwd: ctx.cwd, agentDir, projectTrusted: ctx.isProjectTrusted() });
-    const workspace = workspaceMode === "ssh" ? await createSideSshWorkspace(pi, ctx, mode === "readonly") : undefined;
+    const workspace = workspaceMode === "ssh"
+      ? (configuredTools !== undefined
+          ? await createSideSshWorkspace(pi, ctx, mode === "readonly", configuredTools)
+          : await createSideSshWorkspace(pi, ctx, mode === "readonly"))
+      : undefined;
+    const effectiveBuiltinTools = workspace ? workspace.tools.map((tool) => tool.name) : builtinTools;
     const workspaceIdentity = workspace?.identity ?? `local:${ctx.cwd}`;
     if (pendingThread.some((entry) => (entry.workspaceIdentity ?? `local:${ctx.cwd}`) !== workspaceIdentity)) {
       await workspace?.dispose();
@@ -2586,9 +2605,9 @@ export default function (pi: ExtensionAPI) {
       ...(workspace ? { customTools: workspace.tools } : {}),
       // Extension tool sessions need a live registry for tools registered at startup
       // or later. Read-only and provider-only sessions keep the structural built-in allowlist.
-      ...(sources.length > 0 ? { noTools: "builtin" as const } : { tools: [...builtinTools] }),
+      ...(sources.length > 0 ? { noTools: "builtin" as const } : { tools: [...effectiveBuiltinTools] }),
       resourceLoader: createSideResourceLoader(
-        ctx, parentSystemPrompt(ctx), () => childSession?.getActiveToolNames() ?? builtinTools, [SIDE_SYSTEM_PROMPT], extensionResources, workspace?.label,
+        ctx, parentSystemPrompt(ctx), () => childSession?.getActiveToolNames() ?? effectiveBuiltinTools, [SIDE_SYSTEM_PROMPT], extensionResources, workspace?.label,
       ),
     };
     let created: Awaited<ReturnType<typeof createAgentSession>>;
@@ -2607,7 +2626,7 @@ export default function (pi: ExtensionAPI) {
           throw new Error(extensionsResult.errors.map((error) => `${error.path}: ${error.error}`).join("\n"));
         }
         const collectToolNames = () => {
-          const builtinNames = new Set(["read", "bash", "edit", "write", "grep", "find", "ls", "powershell"]);
+          const builtinNames = new Set<string>(SIDE_BUILTIN_TOOL_NAMES);
           const extensionNames = new Set<string>();
           for (const extension of extensionsResult.extensions) {
             for (const name of extension.tools.keys()) {
@@ -2619,7 +2638,7 @@ export default function (pi: ExtensionAPI) {
           }
           return [...extensionNames];
         };
-        session.setActiveToolsByName([...builtinTools, ...collectToolNames()]);
+        session.setActiveToolsByName([...effectiveBuiltinTools, ...collectToolNames()]);
         await bindChildExtensions(ctx, session);
         collectToolNames();
       } catch (error) {

@@ -12,7 +12,7 @@ import {
   type ResourceLoader,
 } from "@earendil-works/pi-coding-agent";
 import { loadSideExtensionResources, readSideExtensionSources, readSideProviderExtensionSources, readSideWorkspaceMode } from "../extensions/side-extension-tools";
-import { readGlobalSideShortcutsSync, readSideOverlayConfig } from "../extensions/side-config";
+import { readGlobalSideShortcutsSync, readSideOverlayConfig, readSideTools } from "../extensions/side-config";
 
 const roots: string[] = [];
 const sessions: AgentSession[] = [];
@@ -108,6 +108,21 @@ describe("Side extension config", () => {
     await write(join(options.agentDir, "sidechat.json"), '{"workspace":"ssh","extensions":123}');
     expect(await readSideWorkspaceMode(options)).toBe("ssh");
     await expect(readSideExtensionSources(options)).rejects.toThrow("extensions");
+  });
+
+  it("reads built-in tools config with project replacement, deduplication, and validation", async () => {
+    const options = await fixture();
+    expect(await readSideTools(options)).toBeUndefined();
+    await write(join(options.agentDir, "sidechat.json"), JSON.stringify({ tools: ["read", "grep", "read", "ls"], extensions: 123 }));
+    expect(await readSideTools(options)).toEqual(["read", "grep", "ls"]);
+    await expect(readSideExtensionSources(options)).rejects.toThrow("extensions");
+    await write(join(options.cwd, ".pi", "sidechat.json"), JSON.stringify({ tools: [] }));
+    expect(await readSideTools(options)).toEqual([]);
+    expect(await readSideTools({ ...options, projectTrusted: false })).toEqual(["read", "grep", "ls"]);
+    await write(join(options.cwd, ".pi", "sidechat.json"), JSON.stringify({ tools: ["not_a_tool"] }));
+    await expect(readSideTools(options)).rejects.toThrow('"tools" must be an array of built-in tool names');
+    await write(join(options.cwd, ".pi", "sidechat.json"), "{}");
+    expect(await readSideTools(options)).toEqual(["read", "grep", "ls"]);
   });
 
   it("reads provider extensions independently of extension tools, with the same override rules", async () => {

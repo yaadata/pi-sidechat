@@ -32,6 +32,7 @@ const {
   subSessionRecords,
   readSideExtensionSourcesMock,
   readSideProviderExtensionSourcesMock,
+  readSideToolsMock,
   readSideWorkspaceModeMock,
   readSideOverlayConfigMock,
   readGlobalSideShortcutsSyncMock,
@@ -71,6 +72,7 @@ const {
   }>,
   readSideExtensionSourcesMock: vi.fn(),
   readSideProviderExtensionSourcesMock: vi.fn(),
+  readSideToolsMock: vi.fn(),
   readSideWorkspaceModeMock: vi.fn(),
   readSideOverlayConfigMock: vi.fn(),
   readGlobalSideShortcutsSyncMock: vi.fn(() => ({})),
@@ -79,8 +81,10 @@ const {
 }));
 
 vi.mock("../extensions/side-config", () => ({
+  SIDE_BUILTIN_TOOL_NAMES: ["read", "bash", "edit", "write", "grep", "find", "ls", "powershell"],
   readSideExtensionSources: readSideExtensionSourcesMock,
   readSideProviderExtensionSources: readSideProviderExtensionSourcesMock,
+  readSideTools: readSideToolsMock,
   readSideWorkspaceMode: readSideWorkspaceModeMock,
   readSideOverlayConfig: readSideOverlayConfigMock,
   readGlobalSideShortcutsSync: readGlobalSideShortcutsSyncMock,
@@ -1023,6 +1027,7 @@ function resetSideRuntimeMocks() {
   subSessionRecords.length = 0;
   readSideExtensionSourcesMock.mockReset().mockResolvedValue([]);
   readSideProviderExtensionSourcesMock.mockReset().mockResolvedValue([]);
+  readSideToolsMock.mockReset().mockResolvedValue(undefined);
   readSideWorkspaceModeMock.mockReset().mockResolvedValue("local");
   readSideOverlayConfigMock.mockReset().mockResolvedValue({ width: "window", height: "window" });
   readGlobalSideShortcutsSyncMock.mockReset().mockReturnValue({});
@@ -1280,10 +1285,13 @@ describe("side runtime behavior", () => {
     expect(summary.session.bindExtensions).not.toHaveBeenCalled();
   });
 
-  function remoteWorkspace(identity = "ssh:fixture") {
+  function remoteWorkspace(identity = "ssh:fixture", toolNames = ["read"]) {
     const workspace = {
-      label: "SSH test-host:/srv/project", identity, tools: [{ name: "read", description: "Remote read" }],
-      assertCurrent: vi.fn(), dispose: vi.fn(async () => {}),
+      label: "SSH test-host:/srv/project",
+      identity,
+      tools: toolNames.map((name) => ({ name, description: `Remote ${name}` })),
+      assertCurrent: vi.fn(),
+      dispose: vi.fn(async () => {}),
     };
     readSideWorkspaceModeMock.mockResolvedValue("ssh");
     createSideSshWorkspaceMock.mockResolvedValue(workspace);
@@ -1292,18 +1300,102 @@ describe("side runtime behavior", () => {
 
   it("ask selects remote read-only tools without loading extensions and shows its workspace", async () => {
     const harness = createHarness();
-    const workspace = remoteWorkspace();
+    const workspace = remoteWorkspace("ssh:fixture", ["read", "grep", "find", "ls"]);
     readSideExtensionSourcesMock.mockRejectedValue(new Error("must not load extensions"));
+    readSideToolsMock.mockRejectedValue(new Error("must not read tools"));
     await harness.runSessionStart();
     await harness.command("side:ask", "remote question");
     expect(createSideSshWorkspaceMock).toHaveBeenCalledWith(harness.api, expect.anything(), true);
     expect(subSessionRecords[0].options.customTools).toBe(workspace.tools);
     expect(subSessionRecords[0].options.tools).toEqual(["read", "grep", "find", "ls"]);
     expect(readSideExtensionSourcesMock).not.toHaveBeenCalled();
+    expect(readSideToolsMock).not.toHaveBeenCalled();
     expect(modeText(harness.latestOverlayComponent())).toContain(workspace.label);
     expect(subSessionRecords[0].options.resourceLoader.getAppendSystemPrompt().join(" ")).toContain(workspace.label);
     await harness.command("side:quit");
     expect(workspace.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies configured built-in tools to contextual side sessions and forwards them to SSH", async () => {
+    const harness = createHarness();
+    const workspace = remoteWorkspace("ssh:fixture", ["read", "grep", "find", "ls"]);
+    readSideToolsMock.mockResolvedValue(["read", "grep", "find", "ls"]);
+    await harness.runSessionStart();
+    await harness.command("side", "configured tools question");
+    expect(readSideToolsMock).toHaveBeenCalledWith(expect.objectContaining({
+      cwd: "/test/project",
+      projectTrusted: true,
+    }));
+    expect(createSideSshWorkspaceMock).toHaveBeenCalledWith(harness.api, expect.anything(), false, ["read", "grep", "find", "ls"]);
+    expect(subSessionRecords[0].options.customTools).toBe(workspace.tools);
+    expect(subSessionRecords[0].options.tools).toEqual(["read", "grep", "find", "ls"]);
+  });
+
+  it("rejects powershell with ssh workspace before loading extensions or connecting SSH, without affecting ask", async () => {
+    const harness = createHarness();
+    allowExtensionTools();
+    const workspace = remoteWorkspace("ssh:fixture", ["read", "grep", "find", "ls"]);
+    readSideToolsMock.mockResolvedValue(["read", "powershell"]);
+    await harness.runSessionStart();
+    await harness.command("side", "must fail");
+    expect(loadSideExtensionResourcesMock).not.toHaveBeenCalled();
+    expect(createSideSshWorkspaceMock).not.toHaveBeenCalled();
+    expect(createAgentSessionMock).not.toHaveBeenCalled();
+    expect(harness.notifications.at(-1)?.message).toContain('"powershell" is not supported with workspace: "ssh"');
+
+    await harness.command("side:ask", "ask still works");
+    expect(createSideSshWorkspaceMock).toHaveBeenCalledWith(harness.api, expect.anything(), true);
+    expect(subSessionRecords[0].options.customTools).toBe(workspace.tools);
+    expect(subSessionRecords[0].options.tools).toEqual(["read", "grep", "find", "ls"]);
+  });
+
+  it("rejects invalid tools config before loading extensions", async () => {
+    const harness = createHarness();
+    allowExtensionTools();
+    readSideToolsMock.mockRejectedValue(new Error('Invalid Side config: "tools" must be an array of built-in tool names.'));
+    await harness.runSessionStart();
+    await harness.command("side", "invalid tools");
+    expect(loadSideExtensionResourcesMock).not.toHaveBeenCalled();
+    expect(createAgentSessionMock).not.toHaveBeenCalled();
+    expect(harness.notifications.at(-1)?.message).toContain('"tools" must be an array of built-in tool names');
+  });
+
+  it("applies configured built-in tools including empty list to /side:tangent", async () => {
+    const harness = createHarness();
+    readSideToolsMock.mockResolvedValue(["read", "ls"]);
+    await harness.runSessionStart();
+    await harness.command("side:tangent", "tangent with read and ls");
+    expect(subSessionRecords[0].options.tools).toEqual(["read", "ls"]);
+
+    await harness.command("side:quit");
+    readSideToolsMock.mockResolvedValue([]);
+    await harness.command("side:tangent", "tangent with no built-in tools");
+    expect(subSessionRecords[1].options.tools).toEqual([]);
+  });
+
+  it("never activates built-in tools omitted from workspace.tools", async () => {
+    const harness = createHarness();
+    remoteWorkspace("ssh:fixture", ["read"]);
+    readSideToolsMock.mockResolvedValue(["read", "grep", "ls"]);
+    await harness.runSessionStart();
+    await harness.command("side", "plain ssh");
+    expect(subSessionRecords[0].options.tools).toEqual(["read"]);
+
+    await harness.command("side:quit");
+    allowExtensionTools();
+    remoteWorkspace("ssh:fixture", ["read"]);
+    readSideToolsMock.mockResolvedValue(["read", "grep", "ls"]);
+    await harness.command("side", "ssh with extensions");
+    expect(subSessionRecords[1].session.getActiveToolNames()).toEqual(["read", "web_search", "fetch_content"]);
+  });
+
+  it("activates configured built-in tools alongside extension tools without edit/write/bash", async () => {
+    const harness = createHarness();
+    allowExtensionTools();
+    readSideToolsMock.mockResolvedValue(["read", "grep", "find", "ls"]);
+    await harness.runSessionStart();
+    await harness.command("side", "search safely");
+    expect(subSessionRecords[0].session.getActiveToolNames()).toEqual(["read", "grep", "find", "ls", "web_search", "fetch_content"]);
   });
 
   it("blocks a changed remote workspace before submitting a follow-up", async () => {

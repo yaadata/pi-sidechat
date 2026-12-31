@@ -410,4 +410,37 @@ describe("Side commands with the real Pi SDK", () => {
     expect(receiptRequests.at(-1)).toEqual(expect.objectContaining({ owned: true, tools: [] }));
     expect(requests).toEqual([]);
   });
+
+  it("applies configured built-in tools including empty list and read-only subset", async () => {
+    const { command, requests } = await fixture();
+    const configPath = join(process.env.PI_CODING_AGENT_DIR!, "sidechat.json");
+    await writeFile(configPath, JSON.stringify({ tools: [] }));
+    await command("side", "no tools question");
+    expect(requests.at(-1)!.tools).toEqual([]);
+    expect(requests.at(-1)!.prompt).toContain("No tools are available in this Side session.");
+
+    await command("side:quit", "");
+    await writeFile(configPath, JSON.stringify({ tools: ["read", "grep", "find", "ls"] }));
+    await command("side", "read-only configured question");
+    expect(requests.at(-1)!.tools.sort()).toEqual(["find", "grep", "ls", "read"]);
+  });
+
+  it("combines configured built-in tools with extensions", async () => {
+    const { command, requests } = await fixture(true);
+    const configPath = join(process.env.PI_CODING_AGENT_DIR!, "sidechat.json");
+    const existing = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+    await writeFile(configPath, JSON.stringify({ ...existing, tools: ["read", "grep"] }));
+    await command("side", "search with lookup");
+    expect(requests.at(-1)!.tools.sort()).toEqual(["grep", "lookup_fact", "read"]);
+  });
+
+  it("combines configured built-in tools with providerExtensions", async () => {
+    const { command, receiptRequests } = await fixture(false, false, "configured");
+    const configPath = join(process.env.PI_CODING_AGENT_DIR!, "sidechat.json");
+    const existing = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+    await writeFile(configPath, JSON.stringify({ ...existing, tools: ["read", "ls"] }));
+    await command("side", "provider with narrow tools");
+    expect(receiptRequests.at(-1)).toEqual(expect.objectContaining({ owned: true }));
+    expect(receiptRequests.at(-1)!.tools.sort()).toEqual(["ls", "read"]);
+  });
 });

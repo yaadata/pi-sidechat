@@ -94,7 +94,11 @@ export async function createSideSshWorkspace(
   pi: ExtensionAPI,
   ctx: ExtensionCommandContext,
   readonly: boolean,
+  allowedTools?: readonly string[],
 ): Promise<SideSshWorkspace> {
+  if (allowedTools?.includes("powershell")) {
+    throw new Error('Invalid Side config: "powershell" is not supported with workspace: "ssh". Remove "powershell" from "tools" or use workspace: "local".');
+  }
   const source = pi.getAllTools().find((tool) => tool.name === "read")?.sourceInfo.path;
   if (!source || source.startsWith("<")) {
     throw new Error('workspace: "ssh" requires the parent pi-ssh-remote extension (0.6.2 or newer).');
@@ -145,21 +149,27 @@ export async function createSideSshWorkspace(
     const cwd = adapter.toToolPath(workspace.cwd, workspace);
     const filePath = (path: string) => adapter.toToolPath(path, workspace);
     const searchPath = (path?: string) => adapter.toToolPath(adapter.mapCwd(path || ".", ctx.cwd, workspace), workspace);
-    const read = createReadToolDefinition(cwd);
-    const tools: ToolDefinition[] = [defineTool({
-      ...read,
-      async execute(id, args, signal, onUpdate, toolCtx) {
-        assertCurrent();
-        const path = filePath(args.path);
-        return displayFileErrors(args.path, path, () => createReadToolDefinition(cwd, { operations: {
-          readFile: (path) => adapter.readFile(path, signal),
-          access: (path) => adapter.access(path, "read", signal),
-          detectImageMimeType: (path) => adapter.detectImageMimeType(path, signal),
-        } }).execute(id, { ...args, path }, signal, onUpdate, toolCtx));
-      },
-    })];
+    const selected = new Set(
+      allowedTools ?? (readonly ? ["read", "ls", "find", "grep"] : ["read", "write", "edit", "bash"]),
+    );
+    const tools: ToolDefinition[] = [];
+    if (selected.has("read")) {
+      const read = createReadToolDefinition(cwd);
+      tools.push(defineTool({
+        ...read,
+        async execute(id, args, signal, onUpdate, toolCtx) {
+          assertCurrent();
+          const path = filePath(args.path);
+          return displayFileErrors(args.path, path, () => createReadToolDefinition(cwd, { operations: {
+            readFile: (path) => adapter.readFile(path, signal),
+            access: (path) => adapter.access(path, "read", signal),
+            detectImageMimeType: (path) => adapter.detectImageMimeType(path, signal),
+          } }).execute(id, { ...args, path }, signal, onUpdate, toolCtx));
+        },
+      }));
+    }
 
-    if (readonly) {
+    if (selected.has("ls")) {
       tools.push(defineTool({
         ...createLsToolDefinition(cwd),
         async execute(_id, args, signal) {
@@ -170,7 +180,10 @@ export async function createSideSshWorkspace(
           return textResult(entries.slice(0, count).map((entry) => entry.name + (entry.isDirectory ? "/" : "")).join("\n") || "(empty directory)",
             entries.length > count ? { entryLimitReached: count } : {});
         },
-      }), defineTool({
+      }));
+    }
+    if (selected.has("find")) {
+      tools.push(defineTool({
         ...createFindToolDefinition(cwd),
         async execute(_id, args, signal) {
           assertCurrent();
@@ -179,7 +192,10 @@ export async function createSideSshWorkspace(
           return textResult(entries.slice(0, count).map((entry) => entry.path + (entry.isDirectory ? "/" : "")).join("\n") || "No files found matching pattern",
             entries.length > count ? { resultLimitReached: count } : {});
         },
-      }), defineTool({
+      }));
+    }
+    if (selected.has("grep")) {
+      tools.push(defineTool({
         ...createGrepToolDefinition(cwd),
         async execute(_id, args, signal) {
           assertCurrent();
@@ -210,7 +226,8 @@ export async function createSideSshWorkspace(
           return textResult(lines.join("\n") || "No matches found", matches.length > count ? { matchLimitReached: count } : {});
         },
       }));
-    } else {
+    }
+    if (!readonly && selected.has("write")) {
       tools.push(defineTool({
         ...createWriteToolDefinition(cwd),
         async execute(id, args, signal, onUpdate, toolCtx) {
@@ -221,7 +238,10 @@ export async function createSideSshWorkspace(
             writeFile: (path, data) => adapter.writeFile(path, data, signal),
           } }).execute(id, { ...args, path }, signal, onUpdate, toolCtx));
         },
-      }), defineTool({
+      }));
+    }
+    if (!readonly && selected.has("edit")) {
+      tools.push(defineTool({
         ...createEditToolDefinition(cwd),
         async execute(id, args, signal, onUpdate, toolCtx) {
           assertCurrent();
@@ -232,7 +252,10 @@ export async function createSideSshWorkspace(
             writeFile: (path, data) => adapter.writeFile(path, data, signal),
           } }).execute(id, { ...args, path }, signal, onUpdate, toolCtx));
         },
-      }), defineTool({
+      }));
+    }
+    if (!readonly && selected.has("bash")) {
+      tools.push(defineTool({
         ...createBashToolDefinition(cwd),
         async execute(id, args, signal, onUpdate, toolCtx) {
           assertCurrent();

@@ -157,4 +157,32 @@ describe("Side SSH workspace backend", () => {
     entries.length = 0;
     await expect(create()).rejects.toThrow("No active parent SSH workspace");
   });
+
+  it("filters SSH tools to the configured allowedTools list", async () => {
+    const { pi, ctx } = await fixture();
+    const workspace = await createSideSshWorkspace(pi as never, ctx as never, false, ["read", "grep", "ls"]);
+    workspaces.push(workspace);
+    expect(workspace.tools.map((tool) => tool.name)).toEqual(["read", "ls", "grep"]);
+  });
+
+  it("supports an empty allowedTools list", async () => {
+    const { pi, ctx } = await fixture();
+    const workspace = await createSideSshWorkspace(pi as never, ctx as never, false, []);
+    workspaces.push(workspace);
+    expect(workspace.tools).toEqual([]);
+  });
+
+  it("rejects powershell in allowedTools before opening an SSH connection", async () => {
+    const { pi, ctx, backend } = await fixture();
+    await expect(createSideSshWorkspace(pi as never, ctx as never, false, ["read", "powershell"]))
+      .rejects.toThrow('"powershell" is not supported with workspace: "ssh"');
+    expect(backend.calls).toHaveLength(0);
+  });
+
+  it("never exposes mutating SSH tools when readonly is true even if allowedTools includes them", async () => {
+    const { pi, ctx } = await fixture();
+    const workspace = await createSideSshWorkspace(pi as never, ctx as never, true, ["read", "write", "edit", "bash", "grep"]);
+    workspaces.push(workspace);
+    expect(workspace.tools.map((tool) => tool.name)).toEqual(["read", "grep"]);
+  });
 });

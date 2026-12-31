@@ -4,9 +4,13 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 
+export const SIDE_BUILTIN_TOOL_NAMES = ["read", "bash", "edit", "write", "grep", "find", "ls", "powershell"] as const;
+
 const LayoutMode = z.enum(["window", "full"]);
+const BuiltinToolName = z.enum(SIDE_BUILTIN_TOOL_NAMES);
 const WorkspaceSchema = z.enum(["local", "ssh"], { message: '"workspace" must be "local" or "ssh".' });
 const SourceListSchema = z.array(z.string().trim().min(1));
+const ToolsSchema = z.array(BuiltinToolName);
 const ShortcutValue = z.union([z.string(), z.array(z.string())]);
 
 const OverlaySchema = z.union([
@@ -29,12 +33,14 @@ const RawConfigSchema = z
   .object({
     extensions: z.unknown().optional(),
     providerExtensions: z.unknown().optional(),
+    tools: z.unknown().optional(),
     workspace: z.unknown().optional(),
     overlay: z.unknown().optional(),
     shortcuts: z.unknown().optional(),
   })
   .strict();
 
+export type SideBuiltinToolName = z.infer<typeof BuiltinToolName>;
 export type SideOverlayLayoutMode = z.infer<typeof LayoutMode>;
 export type SideShortcutRaw = string | readonly string[];
 type SideOverlayConfig = { width: SideOverlayLayoutMode; height: SideOverlayLayoutMode };
@@ -117,6 +123,27 @@ export async function readSideProviderExtensionSources(options: {
   projectTrusted: boolean;
 }): Promise<string[]> {
   return readSourceList("providerExtensions", options);
+}
+
+/** Project lists replace global lists, including an explicit empty list. */
+export async function readSideTools(options: {
+  cwd: string;
+  agentDir: string;
+  projectTrusted: boolean;
+}): Promise<SideBuiltinToolName[] | undefined> {
+  const readOne = async (path: string) => {
+    const raw = await readRawConfig(path);
+    const items = parseField(
+      ToolsSchema,
+      raw?.tools,
+      path,
+      `"tools" must be an array of built-in tool names (${SIDE_BUILTIN_TOOL_NAMES.join(", ")}).`,
+    );
+    return items ? [...new Set(items)] : undefined;
+  };
+  const globalTools = await readOne(join(options.agentDir, "sidechat.json"));
+  const projectTools = options.projectTrusted ? await readOne(join(options.cwd, ".pi", "sidechat.json")) : undefined;
+  return projectTools ?? globalTools;
 }
 
 /** Workspace selection is independent of extension tool loading, including ask mode. */
