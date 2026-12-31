@@ -28,22 +28,18 @@ immediately even while the main agent is still busy.
 - supports `/side:ask` for a read-only side thread that inherits main-session
   context but exposes only `read` / `grep` / `find` / `ls`
 - opens a focused PI Sidechat modal shell with its own composer and transcript
-- keeps the PI Sidechat overlay open while you switch focus back to the main editor
-  with `Alt+/` (remappable)
+- keeps the PI Sidechat overlay open while you switch focus back to the main
+  editor with `Alt+/` (remappable)
 - keeps PI Sidechat thread entries out of the main agent's future context
 - supports Side-only model and thinking overrides without changing the main
   thread settings
 - lets you inject the full thread, or a summary of it, back into the main agent
-- optionally saves an individual PI Sidechat exchange as a visible session note with
-  `--save`
+- optionally saves an individual PI Sidechat exchange as a visible session note
+  with `--save`
 
 ## Install
 
-pi-sidechat supports Pi 0.85.1 through 1.x.
-
-Development dependencies target Pi 1.5.0. CI runs the tests and typecheck
-against the locked dependencies, Pi 0.85.1, and the latest published Pi release
-on each PR and weekly. Pi 1.5.0 requires Node.js 22.19.0 or newer.
+pi-sidechat supports 1.x.
 
 ### From npm
 
@@ -93,10 +89,11 @@ pi install /absolute/path/to/pi-sidechat
 
 ### `/side [--save] [question]`
 
-- with no arguments, toggles the PI Sidechat overlay open/closed (requires the TUI;
-  pass the question inline on RPC/SDK hosts)
+- with no arguments, toggles the PI Sidechat overlay open/closed (requires the
+  TUI; pass the question inline on RPC/SDK hosts)
 - with a question, runs right away even while pi is busy
-- creates or reuses a real PI Sidechat sub-session instead of a one-off completion call
+- creates or reuses a real PI Sidechat sub-session instead of a one-off
+  completion call
 - continues the current PI Sidechat thread
 - opens or refreshes the focused PI Sidechat modal shell
 - streams into the PI Sidechat modal transcript/status surface
@@ -110,7 +107,8 @@ pi install /absolute/path/to/pi-sidechat
 - clears the current PI Sidechat thread
 - starts a fresh thread that still inherits the current main-session context
 - optionally asks the first question in the new thread immediately
-- if no question is provided, opens a fresh PI Sidechat modal ready for the next prompt
+- if no question is provided, opens a fresh PI Sidechat modal ready for the next
+  prompt
 
 ### `/side:tangent [--save] <question>`
 
@@ -151,15 +149,15 @@ pi install /absolute/path/to/pi-sidechat
 
 ### `/side:compact [instructions]`
 
-- compacts the PI Sidechat sub-session context with the current effective PI Sidechat model,
-  keeping the hidden thread
+- compacts the PI Sidechat sub-session context with the current effective PI
+  Sidechat model, keeping the hidden thread
 - optional `instructions` are passed to the summarizer, like pi's own `/compact`
 - waits for the current PI Sidechat turn to finish before compacting
 - after compaction the hidden thread becomes the handoff source, because the
   child's rewritten message list no longer lines up with the seeded offset;
   `/side:inject` and `/side:summarize` still send every exchange
-- pi keeps roughly the last 20k tokens when compacting, so a short PI Sidechat thread
-  reports that it is too small to compact, and re-running right after a
+- pi keeps roughly the last 20k tokens when compacting, so a short PI Sidechat
+  thread reports that it is too small to compact, and re-running right after a
   compaction reports that the thread is already compacted; both leave the thread
   untouched
 - a failed compaction is reported and leaves the thread untouched
@@ -173,8 +171,8 @@ pi install /absolute/path/to/pi-sidechat
 ### `/side:summarize [instructions]`
 
 - summarizes the PI Sidechat thread with the current effective PI Sidechat model
-- always runs summarize with thinking off, even if PI Sidechat is using a thinking
-  override
+- always runs summarize with thinking off, even if PI Sidechat is using a
+  thinking override
 - injects the summary into the main agent
 - if pi is busy, queues it as a follow-up
 - clears the PI Sidechat thread after sending
@@ -184,32 +182,32 @@ pi install /absolute/path/to/pi-sidechat
 - with no args, shows the current effective PI Sidechat model and whether it is
   inherited or overridden
 - with values, sets a Side-only model override
-- `clear` removes the override and returns PI Sidechat to inheriting the main thread
-  model
-- if the configured PI Sidechat model has no credentials, PI Sidechat warns and falls back to
-  the main thread model
+- `clear` removes the override and returns PI Sidechat to inheriting the main
+  thread model
+- if the configured PI Sidechat model has no credentials, PI Sidechat warns and
+  falls back to the main thread model
 
 ### `/side:thinking [<level> | clear]`
 
-- with no args, shows the current effective PI Sidechat thinking level and whether it
-  is inherited or overridden
+- with no args, shows the current effective PI Sidechat thinking level and
+  whether it is inherited or overridden
 - with a value, sets a Side-only thinking override for normal PI Sidechat turns
-- `clear` removes the override and returns PI Sidechat to inheriting the main thread
-  thinking level
+- `clear` removes the override and returns PI Sidechat to inheriting the main
+  thread thinking level
 - changing `/side:model` or `/side:thinking` disposes the current Side
   sub-session and applies the new settings on the next PI Sidechat prompt while
   preserving the hidden thread
 
 ## Overlay controls
 
-- the focused composer keeps the terminal cursor at the PI Sidechat input for IME
-  candidate positioning, including during background main-session redraws
-- mouse-wheel input over PI Sidechat scrolls its transcript without scrolling the main
-  session, including at the top/bottom boundaries; recent Pi fullscreen versions
-  route wheel input outside PI Sidechat to the main session (on Pi 0.85.x, switch focus
-  to the main editor first)
-- `Up` / `Down` and `PageUp` / `PageDown` scroll the focused PI Sidechat transcript
-  (Up/Down navigate suggestions while slash completion is open)
+- the focused composer keeps the terminal cursor at the PI Sidechat input for
+  IME candidate positioning, including during background main-session redraws
+- mouse-wheel input over PI Sidechat scrolls its transcript without scrolling
+  the main session, including at the top/bottom boundaries; recent Pi fullscreen
+  versions route wheel input outside PI Sidechat to the main session (on Pi
+  0.85.x, switch focus to the main editor first)
+- `Up` / `Down` and `PageUp` / `PageDown` scroll the focused PI Sidechat
+  transcript (Up/Down navigate suggestions while slash completion is open)
 - thinking blocks and tool results fold. The fold state lives in the overlay
   only: it is never written to settings, and `/side:new`, `/side:quit`, a mode
   switch, or a restored thread resets it
@@ -240,11 +238,12 @@ pi install /absolute/path/to/pi-sidechat
 - window mode keeps the full box frame; full-width mode drops the side borders
   and corner glyphs (keeping only horizontal rules) so those border columns
   never land inside a drag selection
-- `Alt+/` (global) opens the PI Sidechat overlay when closed, or hides/shows it when
-  open (returning focus to the main editor when hidden); `Super+/` and
+- `Alt+/` (global) opens the PI Sidechat overlay when closed, or hides/shows it
+  when open (returning focus to the main editor when hidden); `Super+/` and
   `Ctrl+Alt+w` work as fallbacks
 - `Alt+w` (width), `Alt+h` (height), and `Ctrl+C` on an empty draft (quit, same
-  as `/side:quit`) are modal-scoped and only active inside the PI Sidechat overlay
+  as `/side:quit`) are modal-scoped and only active inside the PI Sidechat
+  overlay
 - configure default overlay layout (`overlay`), shortcut overrides
   (`shortcuts`), built-in tools (`tools`), extensions, and workspace in
   `~/.pi/agent/sidechat.json` (see [Configuration](#configuration));
@@ -266,14 +265,15 @@ pi install /absolute/path/to/pi-sidechat
   and clear the thread, run `/side:quit` or press `Ctrl+C` on an empty draft
   inside the modal (while streaming, the first close/quit aborts the request and
   keeps the partial transcript visible; repeat to close or quit)
-- PI Sidechat opens top-centered so the main session remains visible underneath it
+- PI Sidechat opens top-centered so the main session remains visible underneath
+  it
 
 ## Behavior
 
 ### Real sub-session model
 
-PI Sidechat is implemented as an actual pi sub-session with its own in-memory session
-state, transcript events, and tool surface.
+PI Sidechat is implemented as an actual pi sub-session with its own in-memory
+session state, transcript events, and tool surface.
 
 - contextual `/side` threads seed that sub-session from the current main-session
   branch while filtering out Side-visible notes from the parent context
@@ -282,9 +282,10 @@ state, transcript events, and tool surface.
 - `/side:ask` seeds the same main-session context as `/side` but restricts the
   child session's tool surface to pi's read-only tools, so the boundary is
   structural rather than prompt-based
-- PI Sidechat can inherit the main thread model/thinking settings or use Side-only
-  overrides via `/side:model` and `/side:thinking`
-- `/side:summarize` uses the current effective PI Sidechat model but keeps thinking off
+- PI Sidechat can inherit the main thread model/thinking settings or use
+  Side-only overrides via `/side:model` and `/side:thinking`
+- `/side:summarize` uses the current effective PI Sidechat model but keeps
+  thinking off
 - the overlay transcript/status line is driven from sub-session events, so tool
   activity, streaming deltas, failures, and recovery are all visible without
   scraping rendered output
@@ -305,27 +306,28 @@ an exact command or with arguments submits normally. Escape closes the list
 without dismissing the overlay. The menu shares space with the transcript rather
 than growing the modal.
 
-Inside the PI Sidechat modal composer, slash handling is split at the Side/session
-boundary:
+Inside the PI Sidechat modal composer, slash handling is split at the
+Side/session boundary:
 
 - `/side`, `/side:new`, `/side:tangent`, `/side:ask`, `/side:quit`,
   `/side:copy`, `/side:compact`, `/side:model`, `/side:thinking`,
-  `/side:inject`, and `/side:summarize` stay owned by PI Sidechat because they control
-  PI Sidechat lifecycle, configuration, or handoff behavior
-- any other slash-prefixed input is routed through the PI Sidechat sub-session's normal
-  `prompt()` path
+  `/side:inject`, and `/side:summarize` stay owned by PI Sidechat because they
+  control PI Sidechat lifecycle, configuration, or handoff behavior
+- any other slash-prefixed input is routed through the PI Sidechat sub-session's
+  normal `prompt()` path
 - this means ordinary pi slash commands like `/help` are handled by the
   sub-session instead of being rejected by a modal-only fallback
-- if the sub-session cannot handle a slash command, PI Sidechat surfaces the real
-  sub-session failure through the transcript/status state instead of inventing
-  an "unsupported slash input" warning
+- if the sub-session cannot handle a slash command, PI Sidechat surfaces the
+  real sub-session failure through the transcript/status state instead of
+  inventing an "unsupported slash input" warning
 
 This keeps Side-owned lifecycle commands explicit while giving the side
 conversation the same slash-command surface as the underlying sub-session.
 
 ### Hidden PI Sidechat thread state
 
-PI Sidechat exchanges are persisted in the session as hidden custom entries so they:
+PI Sidechat exchanges are persisted in the session as hidden custom entries so
+they:
 
 - survive reloads and restarts
 - rehydrate the PI Sidechat modal shell for the current branch
@@ -337,8 +339,8 @@ PI Sidechat exchanges are persisted in the session as hidden custom entries so t
 
 ### Visible saved notes
 
-If you use `--save`, that one PI Sidechat exchange is also written as a visible custom
-message in the session transcript.
+If you use `--save`, that one PI Sidechat exchange is also written as a visible
+custom message in the session transcript.
 
 ## Configuration
 
@@ -363,14 +365,14 @@ startup). Untrusted projects are ignored.
 }
 ```
 
-| Option               | Type                                        | Default                             | Trusted project override   | Notes                                                                                                                                                                                                                                 |
-| -------------------- | ------------------------------------------- | ----------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `overlay`            | `"window" \| "full" \| { width?, height? }` | `"window"`                          | Per-axis override          | Applied on `session_start`; runtime `width`/`height` toggles still work.                                                                                                                                                              |
-| `shortcuts`          | `{ toggle?, width?, height?, quit? }`       | Built-in defaults                   | Global only                | Each value is a comma-separated string or string array (`""` or `[]` disables). Precedence: `PI_SIDE_*_KEYS` env vars > `sidechat.json` > built-in defaults.                                                                          |
+| Option               | Type                                        | Default                             | Trusted project override   | Notes                                                                                                                                                                                                                                                      |
+| -------------------- | ------------------------------------------- | ----------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `overlay`            | `"window" \| "full" \| { width?, height? }` | `"window"`                          | Per-axis override          | Applied on `session_start`; runtime `width`/`height` toggles still work.                                                                                                                                                                                   |
+| `shortcuts`          | `{ toggle?, width?, height?, quit? }`       | Built-in defaults                   | Global only                | Each value is a comma-separated string or string array (`""` or `[]` disables). Precedence: `PI_SIDE_*_KEYS` env vars > `sidechat.json` > built-in defaults.                                                                                               |
 | `tools`              | Array of built-in tool names                | `["read", "bash", "edit", "write"]` | Replaces list (incl. `[]`) | Allowed: `"read"`, `"bash"`, `"edit"`, `"write"`, `"grep"`, `"find"`, `"ls"`, `"powershell"` (`"powershell"` is rejected with `workspace: "ssh"`). Applies to `/side` and `/side:tangent` (local & SSH). `/side:ask` and `/side:summarize` ignore `tools`. |
-| `extensions`         | Array of Pi package/path strings            | `[]`                                | Replaces list (incl. `[]`) | Opt-in tools (e.g. `web_search` via `npm:pi-web-access`) for `/side` and `/side:tangent`. Ignored by `/side:ask` and `/side:summarize`.                                                                                               |
-| `providerExtensions` | Array of Pi package/path strings            | `[]`                                | Replaces list (incl. `[]`) | Model-provider extensions loaded in every child session (incl. `/side:ask` and `/side:summarize`); tools they register are discarded.                                                                                                 |
-| `workspace`          | `"local" \| "ssh"`                          | `"local"`                           | Replaces value             | Selects local tools or the active parent SSH workspace (independent of `extensions` and `tools`).                                                                                                                                     |
+| `extensions`         | Array of Pi package/path strings            | `[]`                                | Replaces list (incl. `[]`) | Opt-in tools (e.g. `web_search` via `npm:pi-web-access`) for `/side` and `/side:tangent`. Ignored by `/side:ask` and `/side:summarize`.                                                                                                                    |
+| `providerExtensions` | Array of Pi package/path strings            | `[]`                                | Replaces list (incl. `[]`) | Model-provider extensions loaded in every child session (incl. `/side:ask` and `/side:summarize`); tools they register are discarded.                                                                                                                      |
+| `workspace`          | `"local" \| "ssh"`                          | `"local"`                           | Replaces value             | Selects local tools or the active parent SSH workspace (independent of `extensions` and `tools`).                                                                                                                                                          |
 
 Config for `tools`, `extensions`, `providerExtensions`, and `workspace` is read
 when a child session is created; run `/side:quit` to apply changes to an
@@ -390,43 +392,45 @@ ignores `"tools"`.
 
 ### Opt-in extension tools (`extensions`)
 
-PI Sidechat loads no extensions by default. To enable tools such as `web_search` and
-`fetch_content` in `/side` and `/side:tangent`, list them under `extensions`.
+PI Sidechat loads no extensions by default. To enable tools such as `web_search`
+and `fetch_content` in `/side` and `/side:tangent`, list them under
+`extensions`.
 
 Sources can be Pi `npm:` or `git:` packages, or local extension files/package
 directories. Local paths are relative to the config file's directory (`~/` is
-expanded). Remote packages are resolved into a separate PI Sidechat cache under the
-agent directory's `side/` folder and can be installed on first use. Pin a source
-version when you need reproducible behavior.
+expanded). Remote packages are resolved into a separate PI Sidechat cache under
+the agent directory's `side/` folder and can be installed on first use. Pin a
+source version when you need reproducible behavior.
 
-Only listed sources are loaded. PI Sidechat runs their lifecycle handlers headlessly
-(`ctx.hasUI === false`) and exposes their tools alongside the configured
-built-in tools (or `read`, `bash`, `edit`, and `write` by default), including
-tools registered at startup. The capability note follows the child's active
-tools. Load/startup errors stop child creation and are reported with the failing
-source; clear, mode/model changes, and parent shutdown run extension cleanup
-before disposal.
+Only listed sources are loaded. PI Sidechat runs their lifecycle handlers
+headlessly (`ctx.hasUI === false`) and exposes their tools alongside the
+configured built-in tools (or `read`, `bash`, `edit`, and `write` by default),
+including tools registered at startup. The capability note follows the child's
+active tools. Load/startup errors stop child creation and are reported with the
+failing source; clear, mode/model changes, and parent shutdown run extension
+cleanup before disposal.
 
 Choose extensions that support headless sessions. Tools requiring interactive
-dialogs (such as `ask_user`) need additional UI integration. PI Sidechat does not
-import extension skills, prompt templates, themes, widgets, or shortcuts into
-its UI. Extensions are trusted code, not sandboxed: separate package installs
-avoid sharing the parent's cached extension factory, but extensions may still
-use shared files or external services. A local source already registered by the
-parent (including via symlink) is rejected; use an `npm:` or `git:` source for a
-separate install.
+dialogs (such as `ask_user`) need additional UI integration. PI Sidechat does
+not import extension skills, prompt templates, themes, widgets, or shortcuts
+into its UI. Extensions are trusted code, not sandboxed: separate package
+installs avoid sharing the parent's cached extension factory, but extensions may
+still use shared files or external services. A local source already registered
+by the parent (including via symlink) is rejected; use an `npm:` or `git:`
+source for a separate install.
 
 `/side:ask` ignores the `extensions` setting and never loads extension tools. It
 still loads `providerExtensions` and workspace selection while retaining its
-read-only Pi tool set. `/side:summarize` remains tool-free. Extension configuration is machine/project
-configuration, not persisted in hidden conversation-history entries.
+read-only Pi tool set. `/side:summarize` remains tool-free. Extension
+configuration is machine/project configuration, not persisted in hidden
+conversation-history entries.
 
 ### Provider extensions (`providerExtensions`)
 
 Some providers serve only sessions where their own extension is loaded and
 bound. [pi-cursor-sdk](https://github.com/fitchmultz/pi-cursor-sdk) is one:
-without it, a Cursor model that works in the main session fails in PI Sidechat with
-`no native session request receipt`. List those packages under
+without it, a Cursor model that works in the main session fails in PI Sidechat
+with `no native session request receipt`. List those packages under
 `providerExtensions`.
 
 PI Sidechat installs and loads each provider extension in every child session,

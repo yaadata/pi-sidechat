@@ -11,9 +11,8 @@ All notable changes to this project are documented here.
   `"find"`, `"ls"`, `"powershell"`) to override the default
   `["read", "bash", "edit", "write"]` toolset for `/side` and `/side:tangent`.
   Trusted project `.pi/sidechat.json` lists replace the global list (including
-  explicit `[]`). `/side:ask` and `/side:summarize` ignore `tools`.
-  Configuring `"powershell"` with `"workspace": "ssh"` fails fast with a
-  config error.
+  explicit `[]`). `/side:ask` and `/side:summarize` ignore `tools`. Configuring
+  `"powershell"` with `"workspace": "ssh"` fails fast with a config error.
 - Optional `allowedTools` filtering in `createSideSshWorkspace` so SSH
   workspaces respect the configured `tools` subset, enforce `readonly`
   unconditionally, and reject `"powershell"` before connecting.
@@ -23,6 +22,7 @@ All notable changes to this project are documented here.
 - Documentation: consolidated all `sidechat.json` options (`overlay`,
   `shortcuts`, `tools`, `extensions`, `providerExtensions`, `workspace`) into
   one `Configuration` section in `README.md`.
+- Documentation: support for plugin is only guaranteed for pi v1.x
 
 ## [0.1.0] - 2026-12-29
 
